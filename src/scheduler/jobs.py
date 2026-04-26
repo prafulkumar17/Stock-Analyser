@@ -8,14 +8,16 @@ are caught and logged so one bad article/ticker doesn't poison the whole run.
 import json
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 from src.agents.market_scanner import MarketScanner
 from src.brain.news_ingestion import ingest_all
 from src.brain.orchestrator import run_brain_for_article
 from src.data.database import (
-    BrainCall, SessionLocal, SchedulerJobRun,
+    ActiveThesis, BrainCall, BrainRunLog,
+    PerAssetSnapshotCache, SessionLocal, SchedulerJobRun,
+    UniverseNomination,
 )
 from src.scheduler import sectors as sector_module
 from src.scheduler.sectors import (
@@ -141,10 +143,61 @@ def proactive_scan_job():
 
 
 def thesis_expiry_job():
-    """Stub — implemented in Task 6."""
-    pass
+    """Mark open theses past expires_at as 'expired'."""
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="thesis_expiry")
+    db.add(run); db.commit()
+    try:
+        now = datetime.utcnow()
+        rows = (db.query(ActiveThesis)
+                  .filter(ActiveThesis.status == "open",
+                          ActiveThesis.expires_at < now)
+                  .all())
+        for r in rows:
+            r.status = "expired"
+            r.closed_at = now
+        db.commit()
+        run.status = "success"
+        run.summary = f"{len(rows)} theses expired"
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("thesis_expiry fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.expire_all()
 
 
 def cache_cleanup_job():
-    """Stub — implemented in Task 6."""
-    pass
+    """Delete stale per_asset_snapshots, universe_nominations, brain_run_log rows."""
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="cache_cleanup")
+    db.add(run); db.commit()
+    try:
+        now = datetime.utcnow()
+        snap_cutoff = now - timedelta(days=7)
+        nom_cutoff = now - timedelta(days=60)
+        log_cutoff = now - timedelta(days=30)
+
+        snap_n = (db.query(PerAssetSnapshotCache)
+                    .filter(PerAssetSnapshotCache.as_of < snap_cutoff)
+                    .delete(synchronize_session=False))
+        nom_n = (db.query(UniverseNomination)
+                   .filter(UniverseNomination.validated_at < nom_cutoff)
+                   .delete(synchronize_session=False))
+        log_n = (db.query(BrainRunLog)
+                   .filter(BrainRunLog.timestamp < log_cutoff)
+                   .delete(synchronize_session=False))
+        db.commit()
+
+        run.status = "success"
+        run.summary = f"snapshots={snap_n} nominations={nom_n} run_log={log_n}"
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("cache_cleanup fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()
