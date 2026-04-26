@@ -15,8 +15,10 @@ from typing import Iterable
 
 import feedparser
 import httpx
+from sqlalchemy.orm import Session
 
 from src.brain.schemas import Article
+from src.data.database import ProcessedArticle
 
 
 RSS_FEEDS: list[tuple[str, str]] = [
@@ -121,3 +123,78 @@ def fetch_gdelt(
             summary="",  # GDELT doesn't provide summary in ArtList mode
         ))
     return out
+
+
+NSE_FILINGS_URL = "https://www.nseindia.com/api/corporate-announcements"
+
+NSE_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (StockBrain/1.0)",
+    "Accept": "application/json",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+
+def fetch_nse_filings() -> list[Article]:
+    """
+    Fetch recent corporate announcements from NSE.
+
+    NSE requires browser-like headers; without them the API returns 401.
+    """
+    try:
+        resp = httpx.get(NSE_FILINGS_URL, headers=NSE_HEADERS, timeout=15.0)
+        data = json.loads(resp.text)
+    except Exception as e:
+        print(f"[news_ingestion] NSE filings fetch failed: {e}")
+        return []
+
+    if not isinstance(data, list):
+        return []
+
+    out: list[Article] = []
+    for item in data:
+        symbol = item.get("symbol", "")
+        subject = item.get("subject", "")
+        desc = item.get("desc", "")
+        url = item.get("attchmntFile", "")
+        if not symbol or not subject:
+            continue
+        title = f"{symbol}: {subject}"
+        out.append(Article(
+            article_id=_article_id(url or title, title),
+            source="nse-filing",
+            title=title,
+            url=url,
+            published_at=item.get("an_dt", ""),
+            summary=desc,
+        ))
+    return out
+
+
+def ingest_all(db: Session) -> list[Article]:
+    """
+    Pull from all sources, dedupe within batch and against processed_articles.
+
+    Returns only previously-unseen articles. Does NOT mark them processed —
+    that's the brain orchestrator's responsibility (transactional with emit).
+    """
+    raw = fetch_rss_bundle() + fetch_gdelt() + fetch_nse_filings()
+
+    # In-batch dedup
+    seen_ids: set[str] = set()
+    in_batch: list[Article] = []
+    for a in raw:
+        if a.article_id in seen_ids:
+            continue
+        seen_ids.add(a.article_id)
+        in_batch.append(a)
+
+    # DB-level dedup (against processed_articles)
+    if not in_batch:
+        return []
+    existing = {
+        row[0]
+        for row in db.query(ProcessedArticle.article_id)
+                     .filter(ProcessedArticle.article_id.in_(seen_ids))
+                     .all()
+    }
+    return [a for a in in_batch if a.article_id not in existing]
