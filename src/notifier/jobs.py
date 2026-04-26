@@ -1,0 +1,132 @@
+"""
+The 3 Phase 3 scheduler jobs.
+
+Each opens its own DB session and writes a SchedulerJobRun row. Per-item
+failures inside a job are caught and logged so one bad call/trade doesn't
+poison the whole run.
+"""
+import logging
+import os
+from datetime import date, datetime
+
+from src.data.database import (
+    BrainCall, EmailLog, PaperTrade, SessionLocal, SchedulerJobRun,
+)
+from src.notifier.email_sender import send_html_email
+from src.notifier.email_templates import (
+    render_instant_call_email, render_daily_digest_email,
+)
+from src.notifier.ledger import PaperTradeLedger
+from src.notifier.price_fetcher import get_close_price
+
+
+logger = logging.getLogger(__name__)
+
+
+INSTANT_EMAIL_MIN_CONVICTION = float(
+    os.getenv("INSTANT_EMAIL_MIN_CONVICTION", "0.75")
+)
+
+
+def _is_instant_criteria(call: BrainCall) -> bool:
+    return (call.tier_depth == 1
+            and call.tier_conflict == "Confirmed"
+            and (call.conviction or 0.0) >= INSTANT_EMAIL_MIN_CONVICTION)
+
+
+def _already_emailed(db, call_id: str) -> bool:
+    return db.query(EmailLog).filter_by(
+        email_type="instant_call", related_call_id=call_id, status="sent",
+    ).first() is not None
+
+
+def instant_emit_job():
+    """
+    For new BrainCalls without a corresponding PaperTrade:
+      1. Fetch current price for the ticker
+      2. Open a paper-trade
+      3. If the call is REVERSE, close any open opposite-direction trade on the ticker
+      4. If the call meets instant criteria, send instant email + log it
+    """
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="instant_emit")
+    db.add(run); db.commit()
+
+    opened = 0
+    emails_sent = 0
+    try:
+        # Find calls that don't yet have a paper_trade
+        new_calls = (db.query(BrainCall)
+                       .outerjoin(PaperTrade,
+                                  BrainCall.call_id == PaperTrade.call_id)
+                       .filter(PaperTrade.trade_id.is_(None))
+                       .all())
+
+        ledger = PaperTradeLedger(db)
+
+        for call in new_calls:
+            try:
+                price = get_close_price(call.ticker)
+                if price is None or price <= 0:
+                    logger.warning(f"no price for {call.ticker}; skipping")
+                    continue
+
+                # If REVERSE, close any open BUY/SELL trade on the same ticker.
+                # The brain only emits REVERSE when there's a directional thesis to flip.
+                if call.direction == "REVERSE":
+                    open_to_reverse = (db.query(PaperTrade)
+                        .filter_by(ticker=call.ticker, status="open")
+                        .filter(PaperTrade.direction != "REVERSE")
+                        .all())
+                    for opp in open_to_reverse:
+                        ledger.close_for_reverse(opp, current_price=price)
+
+                # Open the new trade (always)
+                ledger.open_trade(call, current_price=price)
+                opened += 1
+
+                # Instant email if criteria met
+                if _is_instant_criteria(call) and not _already_emailed(db, call.call_id):
+                    try:
+                        subject, html, text = render_instant_call_email(call)
+                        send_html_email(subject, html, text)
+                        db.add(EmailLog(
+                            email_type="instant_call",
+                            recipient=os.getenv("EMAIL_RECIPIENT", ""),
+                            subject=subject, related_call_id=call.call_id,
+                            status="sent",
+                        ))
+                        db.commit()
+                        emails_sent += 1
+                    except Exception as e:
+                        logger.exception(f"instant email failed for {call.call_id}")
+                        db.add(EmailLog(
+                            email_type="instant_call",
+                            recipient=os.getenv("EMAIL_RECIPIENT", ""),
+                            subject="(failed)", related_call_id=call.call_id,
+                            status="error", error=str(e),
+                        ))
+                        db.commit()
+            except Exception as e:
+                logger.exception(f"instant_emit per-call failure {call.call_id}: {e}")
+
+        run.status = "success"
+        run.summary = f"{opened} trades opened, {emails_sent} emails sent"
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("instant_emit fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()
+
+
+def mark_to_market_job():
+    """Stub — implemented in Task 9."""
+    pass
+
+
+def daily_digest_job():
+    """Stub — implemented in Task 10."""
+    pass
