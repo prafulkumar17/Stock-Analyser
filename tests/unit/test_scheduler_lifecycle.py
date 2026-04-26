@@ -13,7 +13,7 @@ def stop_scheduler_after_test():
     stop()
 
 
-def test_start_returns_scheduler_with_4_jobs(monkeypatch):
+def test_start_returns_scheduler_with_7_jobs(monkeypatch):
     # Patch seed_active_sectors_if_empty to avoid needing the real DB
     monkeypatch.setattr(
         "src.scheduler.scheduler._seed_active_sectors_if_empty",
@@ -22,7 +22,10 @@ def test_start_returns_scheduler_with_4_jobs(monkeypatch):
     sched = start(embedded_in_api=True)
     assert sched is not None
     job_ids = {j.id for j in sched.get_jobs()}
-    assert job_ids == {"news_poll", "proactive_scan", "thesis_expiry", "cache_cleanup"}
+    assert job_ids == {
+        "news_poll", "proactive_scan", "thesis_expiry", "cache_cleanup",
+        "instant_emit", "mark_to_market", "daily_digest",
+    }
 
 
 def test_start_is_idempotent(monkeypatch):

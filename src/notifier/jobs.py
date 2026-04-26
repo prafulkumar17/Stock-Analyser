@@ -180,6 +180,106 @@ def mark_to_market_job():
         db.close()
 
 
+def _starting_capital_inr() -> float:
+    return float(os.getenv("LEDGER_STARTING_CAPITAL_INR", "1000000"))
+
+
 def daily_digest_job():
-    """Stub — implemented in Task 10."""
-    pass
+    """
+    End-of-day digest:
+      1. Aggregate today's BrainCalls + today's closes + today's MTM totals
+      2. Render the digest email (HTML + text)
+      3. Send + log to email_log (dedup by digest_date)
+    """
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="daily_digest")
+    db.add(run); db.commit()
+
+    try:
+        today = date.today()
+
+        # Dedup: skip if already sent today
+        existing = (db.query(EmailLog)
+                      .filter_by(email_type="daily_digest",
+                                 digest_date=today.isoformat(),
+                                 status="sent")
+                      .first())
+        if existing is not None:
+            run.status = "success"
+            run.summary = "already sent today; skipped"
+            return
+
+        # Today's calls (by timestamp date).
+        # Timestamps are stored in UTC; derive the UTC date so the filter
+        # is consistent regardless of the server's local timezone.
+        utc_today = datetime.utcnow().date()
+        start_of_day = datetime.combine(utc_today, datetime.min.time())
+        end_of_day = datetime.combine(utc_today, datetime.max.time())
+        calls_today = (db.query(BrainCall)
+                         .filter(BrainCall.timestamp >= start_of_day,
+                                 BrainCall.timestamp <= end_of_day)
+                         .all())
+
+        # Today's closes
+        closed_today = (db.query(PaperTrade)
+                          .filter(PaperTrade.closed_at >= start_of_day,
+                                  PaperTrade.closed_at <= end_of_day,
+                                  PaperTrade.status != "open")
+                          .all())
+
+        # Open positions (for portfolio computation)
+        open_positions = db.query(PaperTrade).filter_by(status="open").all()
+
+        # Portfolio aggregates
+        starting = _starting_capital_inr()
+        all_realized = sum(
+            (t.realized_pnl_inr or 0)
+            for t in db.query(PaperTrade).filter(PaperTrade.status != "open").all()
+        )
+        unrealized_total = sum((t.unrealized_pnl_inr or 0) for t in open_positions)
+        notional_in_open = sum(t.notional_inr for t in open_positions)
+        cash = starting + all_realized - notional_in_open
+        portfolio_equity = cash + notional_in_open + unrealized_total
+        realized_today = sum((t.realized_pnl_inr or 0) for t in closed_today)
+
+        subject, html, text = render_daily_digest_email(
+            digest_date=today,
+            calls=calls_today,
+            closed_trades=closed_today,
+            open_positions=open_positions,
+            portfolio_equity=portfolio_equity,
+            realized_pnl_today=realized_today,
+            unrealized_pnl_total=unrealized_total,
+        )
+
+        try:
+            send_html_email(subject, html, text)
+            db.add(EmailLog(
+                email_type="daily_digest",
+                recipient=os.getenv("EMAIL_RECIPIENT", ""),
+                subject=subject, digest_date=today.isoformat(),
+                status="sent",
+            ))
+            db.commit()
+        except Exception as e:
+            logger.exception(f"daily_digest send failed: {e}")
+            db.add(EmailLog(
+                email_type="daily_digest",
+                recipient=os.getenv("EMAIL_RECIPIENT", ""),
+                subject=subject, digest_date=today.isoformat(),
+                status="error", error=str(e),
+            ))
+            db.commit()
+            raise
+
+        run.status = "success"
+        run.summary = (f"sent: {len(calls_today)} calls today, "
+                       f"{len(closed_today)} closes, P&L {realized_today:+,.0f} ₹")
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("daily_digest fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()

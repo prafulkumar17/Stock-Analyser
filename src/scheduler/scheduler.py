@@ -94,6 +94,36 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         replace_existing=True,
     )
 
+    # Phase 3 jobs
+    from src.notifier.jobs import (
+        instant_emit_job, mark_to_market_job, daily_digest_job,
+    )
+
+    sched.add_job(
+        instant_emit_job,
+        IntervalTrigger(minutes=5),
+        id="instant_emit",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+    sched.add_job(
+        mark_to_market_job,
+        CronTrigger(hour=15, minute=35, timezone=IST),
+        id="mark_to_market",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+    sched.add_job(
+        daily_digest_job,
+        CronTrigger(hour=16, minute=30, timezone=IST),
+        id="daily_digest",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+
     _seed_active_sectors_if_empty()
     sched.start()
     _scheduler = sched
