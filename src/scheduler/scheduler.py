@@ -1,0 +1,109 @@
+"""
+APScheduler factory + start/stop lifecycle.
+
+Two ways to invoke `start()`:
+- embedded_in_api=True  -> called from FastAPI startup hook (in-process)
+- embedded_in_api=False -> called from `python -m src.scheduler.worker`
+
+Both modes register the same 4 jobs against the same in-process
+BackgroundScheduler. The flag is purely for reporting via /scheduler/status.
+"""
+from typing import Optional
+from zoneinfo import ZoneInfo
+
+from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
+
+
+IST = ZoneInfo("Asia/Kolkata")
+
+
+_scheduler: Optional[BackgroundScheduler] = None
+_embedded_in_api: bool = False
+
+
+def get_scheduler() -> Optional[BackgroundScheduler]:
+    return _scheduler
+
+
+def is_embedded_in_api() -> bool:
+    return _embedded_in_api
+
+
+def _seed_active_sectors_if_empty() -> None:
+    """Hook out for testing — wraps the DB-touching seed call."""
+    from src.data.database import SessionLocal
+    from src.scheduler.sectors import seed_active_sectors_if_empty
+    db = SessionLocal()
+    try:
+        seed_active_sectors_if_empty(db)
+    finally:
+        db.close()
+
+
+def start(embedded_in_api: bool = True) -> BackgroundScheduler:
+    """
+    Initialise and start the BackgroundScheduler with all 4 jobs.
+
+    Idempotent: a second call returns the existing scheduler.
+    """
+    global _scheduler, _embedded_in_api
+    if _scheduler is not None:
+        return _scheduler
+
+    _embedded_in_api = embedded_in_api
+
+    # Lazy import to avoid circular: jobs.py imports from this module
+    from src.scheduler.jobs import (
+        news_poll_job, proactive_scan_job,
+        thesis_expiry_job, cache_cleanup_job,
+    )
+
+    sched = BackgroundScheduler(timezone=IST)
+    sched.add_job(
+        news_poll_job,
+        IntervalTrigger(minutes=15),
+        id="news_poll",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+    sched.add_job(
+        proactive_scan_job,
+        CronTrigger(hour=16, minute=0, timezone=IST),
+        id="proactive_scan",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+    sched.add_job(
+        thesis_expiry_job,
+        CronTrigger(hour=4, minute=0, timezone=IST),
+        id="thesis_expiry",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+    sched.add_job(
+        cache_cleanup_job,
+        CronTrigger(hour=4, minute=30, timezone=IST),
+        id="cache_cleanup",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+
+    _seed_active_sectors_if_empty()
+    sched.start()
+    _scheduler = sched
+    return sched
+
+
+def stop() -> None:
+    """Stop and clear the scheduler. No-op if not started."""
+    global _scheduler, _embedded_in_api
+    if _scheduler is not None:
+        _scheduler.shutdown(wait=False)
+        _scheduler = None
+    _embedded_in_api = False
