@@ -1,0 +1,22 @@
+venv/
+stockEnv/
+__pycache__/
+*.pyc
+.env
+
+# Database
+*.db
+*.sqlite3
+
+# Vector store artifacts
+faiss_index.bin
+faiss_metadata.pkl
+chroma_data/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store

@@ -1,0 +1,47 @@
+# Core Framework
+fastapi
+uvicorn[standard]
+
+# AI / LLM
+langchain
+langgraph
+langchain-google-genai
+langchain-community
+google-generativeai
+
+# Market Data
+yfinance
+
+# Data Processing
+pandas
+numpy
+pandas-ta
+
+# Visualization
+plotly
+
+# Database
+sqlalchemy
+
+# Vector Store
+chromadb
+sentence-transformers
+
+# News APIs
+newsapi-python
+finnhub-python
+
+# Configuration
+python-dotenv
+
+# Scheduling
+apscheduler
+
+# Data Validation
+pydantic
+
+# HTTP Client
+httpx
+
+# Moneycontrol
+moneycontrol-api
