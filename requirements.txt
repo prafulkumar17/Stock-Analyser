@@ -56,3 +56,6 @@ pytest-asyncio
 respx                   # httpx mocking
 hypothesis              # property tests
 freezegun               # deterministic time in tests
+
+# Phase 3 — Excel ledger
+openpyxl
