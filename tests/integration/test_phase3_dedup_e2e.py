@@ -1,0 +1,53 @@
+"""Verify Phase 3 dedup across multiple runs."""
+from datetime import datetime
+from uuid import uuid4
+
+import pytest
+
+from src.data.database import BrainCall, EmailLog, PaperTrade
+from src.notifier.jobs import instant_emit_job, daily_digest_job
+
+
+@pytest.mark.integration
+def test_instant_emit_dedupes_paper_trades_and_emails(in_memory_db, monkeypatch):
+    """Same call run twice → exactly one trade, one email."""
+    call = BrainCall(
+        call_id="dedup-call", article_id="a1", ticker="TCS.NS", direction="BUY",
+        entry_price="x", entry_window="x",
+        stop_loss=90.0, target_price=110.0,
+        time_horizon_days=5, reasoning="r",
+        tier_depth=1, tier_conflict="Confirmed", conviction=0.85,
+        ripple_chain_json="[]", source_news_json="[]", per_asset_snapshot_json="{}",
+        thesis_id=str(uuid4()), emit_market_state="open", data_freshness="fresh",
+        sector="IT", generated_by="news_event", hour_bucket=12345,
+        timestamp=datetime.utcnow(),
+    )
+    in_memory_db.add(call); in_memory_db.commit()
+
+    sent = {"n": 0}
+    monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda t: 100.0)
+    monkeypatch.setattr("src.notifier.jobs.send_html_email",
+                        lambda *a, **k: sent.update(n=sent["n"] + 1))
+
+    instant_emit_job()
+    instant_emit_job()
+    instant_emit_job()
+
+    assert in_memory_db.query(PaperTrade).filter_by(call_id="dedup-call").count() == 1
+    assert in_memory_db.query(EmailLog).filter_by(
+        email_type="instant_call", related_call_id="dedup-call").count() == 1
+    assert sent["n"] == 1
+
+
+@pytest.mark.integration
+def test_daily_digest_dedupes_within_day(in_memory_db, monkeypatch):
+    sent = {"n": 0}
+    monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.notifier.jobs.send_html_email",
+                        lambda *a, **k: sent.update(n=sent["n"] + 1))
+
+    daily_digest_job()
+    daily_digest_job()
+
+    assert sent["n"] == 1
