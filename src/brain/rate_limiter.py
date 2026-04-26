@@ -1,0 +1,77 @@
+"""
+Token-bucket rate limiter for brain LLM calls.
+
+Free Gemini Flash limits: 15 RPM / 1500 RPD / 1M TPM per project.
+We pace at 12 RPM to leave 3 RPM headroom.
+"""
+import time
+import threading
+
+
+class TokenBucket:
+    """Thread-safe token bucket. Refills at `rate_per_minute` up to `capacity`."""
+
+    def __init__(self, rate_per_minute: float, capacity: int):
+        self.rate_per_second = rate_per_minute / 60.0
+        self.capacity = capacity
+        self.tokens = float(capacity)
+        self.last_refill = time.monotonic()
+        self._lock = threading.Lock()
+
+    def _refill(self) -> None:
+        now = time.monotonic()
+        elapsed = now - self.last_refill
+        self.tokens = min(self.capacity, self.tokens + elapsed * self.rate_per_second)
+        self.last_refill = now
+
+    def try_consume(self, n: int = 1) -> bool:
+        with self._lock:
+            self._refill()
+            if self.tokens >= n:
+                self.tokens -= n
+                return True
+            return False
+
+    def wait_and_consume(self, n: int = 1, timeout: float = 30.0) -> bool:
+        """Block until tokens are available or timeout elapses."""
+        deadline = time.monotonic() + timeout
+        while True:
+            if self.try_consume(n):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            with self._lock:
+                missing = n - self.tokens
+                wait = max(0.05, missing / self.rate_per_second)
+            time.sleep(min(wait, 0.5))
+
+
+# Module-level shared buckets — one per LLM tier.
+flash_bucket = TokenBucket(rate_per_minute=12, capacity=12)        # main Gemini Flash
+flash_lite_bucket = TokenBucket(rate_per_minute=25, capacity=25)   # Flash-Lite (cheap calls)
+
+
+class RateLimitedLLM:
+    """
+    Wraps an LLM with a token bucket. Waits for a token before each call,
+    with exponential backoff on 429 errors.
+    """
+    def __init__(self, llm, bucket: TokenBucket, max_retries: int = 3):
+        self.llm = llm
+        self.bucket = bucket
+        self.max_retries = max_retries
+
+    def invoke(self, messages):
+        backoff = 1.0
+        for attempt in range(self.max_retries):
+            self.bucket.wait_and_consume(timeout=60.0)
+            try:
+                return self.llm.invoke(messages)
+            except Exception as e:
+                msg = str(e).lower()
+                if "429" in msg or "quota" in msg or "rate" in msg:
+                    time.sleep(backoff)
+                    backoff *= 2
+                    continue
+                raise
+        raise RuntimeError(f"LLM call failed after {self.max_retries} retries (likely rate-limited)")
