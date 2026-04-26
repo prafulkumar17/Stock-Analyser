@@ -4,7 +4,10 @@ Supports SQLite (default) and PostgreSQL (via DATABASE_URL env var).
 """
 import os
 from datetime import datetime
-from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, Text
+from sqlalchemy import (
+    create_engine, Column, Integer, String, Float, DateTime, Text,
+    Boolean, UniqueConstraint,
+)
 from sqlalchemy.orm import declarative_base, sessionmaker
 from dotenv import load_dotenv
 
@@ -76,6 +79,120 @@ class NewsArticle(Base):
     publication_date = Column(String)
     fetched_at = Column(DateTime, default=datetime.utcnow)
     sentiment = Column(String)
+
+
+# --- Brain (Phase 1) tables ---
+
+
+class ProcessedArticle(Base):
+    """Articles the brain has already reasoned about (dedupe gate)."""
+    __tablename__ = "processed_articles"
+
+    article_id = Column(String, primary_key=True)
+    source = Column(String, nullable=False)
+    fetched_at = Column(DateTime, default=datetime.utcnow)
+
+
+class ActiveThesis(Base):
+    """Open theses tracked for the reverse-trigger and cooldown logic."""
+    __tablename__ = "active_theses"
+
+    thesis_id = Column(String, primary_key=True)
+    asset = Column(String, index=True, nullable=False)
+    direction = Column(String, nullable=False)  # BUY / SELL
+    opened_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    conviction = Column(Float, nullable=False)
+    source_news_ids_json = Column(Text, default="[]")
+    status = Column(String, default="open", index=True)
+    closed_at = Column(DateTime, nullable=True)
+    closed_by_call_id = Column(String, nullable=True)
+
+
+class BrainCall(Base):
+    """The brain's emitted recommendations."""
+    __tablename__ = "brain_calls"
+
+    call_id = Column(String, primary_key=True, default=lambda: __import__("uuid").uuid4().hex)
+    article_id = Column(String, index=True, nullable=False)
+    ticker = Column(String, index=True, nullable=False)
+    direction = Column(String, nullable=False)
+    entry_price = Column(String)
+    entry_window = Column(String)
+    stop_loss = Column(Float)
+    target_price = Column(Float)
+    time_horizon_days = Column(Integer)
+    reasoning = Column(Text)
+    tier_depth = Column(Integer, nullable=False)
+    tier_conflict = Column(String, nullable=False)
+    conviction = Column(Float, nullable=False)
+    ripple_chain_json = Column(Text)
+    source_news_json = Column(Text)
+    per_asset_snapshot_json = Column(Text)
+    thesis_id = Column(String, index=True)
+    emit_market_state = Column(String)
+    data_freshness = Column(String)
+    timestamp = Column(DateTime, default=datetime.utcnow)
+    hour_bucket = Column(Integer, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "article_id", "ticker", "direction", "hour_bucket",
+            name="uq_brain_call_dedupe",
+        ),
+    )
+
+
+class BrainRunLog(Base):
+    """Per-node audit trail for every brain run."""
+    __tablename__ = "brain_run_log"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    run_id = Column(String, index=True, nullable=False)
+    article_id = Column(String, index=True)
+    node_name = Column(String, nullable=False)
+    action = Column(String)
+    reason = Column(Text)
+    latency_ms = Column(Integer)
+    llm_tokens = Column(Integer, default=0)
+    timestamp = Column(DateTime, default=datetime.utcnow)
+
+
+class LLMParseFailure(Base):
+    __tablename__ = "llm_parse_failures"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    raw_response = Column(Text)
+    prompt_hash = Column(String, index=True)
+    timestamp = Column(DateTime, default=datetime.utcnow)
+
+
+class ValidationFailure(Base):
+    __tablename__ = "validation_failures"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    asset_hint = Column(String, index=True)
+    reason = Column(String)
+    timestamp = Column(DateTime, default=datetime.utcnow)
+
+
+class UniverseNomination(Base):
+    """30-day cache for the nominate-and-validate path."""
+    __tablename__ = "universe_nominations"
+
+    ticker = Column(String, primary_key=True)
+    valid = Column(Boolean, nullable=False)
+    avg_volume_inr = Column(Float)
+    validated_at = Column(DateTime, default=datetime.utcnow)
+
+
+class PerAssetSnapshotCache(Base):
+    """4-hour cache of the existing run_analysis() output per ticker."""
+    __tablename__ = "per_asset_snapshots"
+
+    ticker = Column(String, primary_key=True)
+    snapshot_json = Column(Text, nullable=False)
+    as_of = Column(DateTime, default=datetime.utcnow)
 
 
 def init_db():
