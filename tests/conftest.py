@@ -5,10 +5,24 @@ from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from src.data.database import Base
+
+
+class _NoCloseSession(Session):
+    """Session subclass that turns close() into a no-op.
+
+    Jobs own their DB session lifecycle and call db.close() when done.
+    When a test monkeypatches SessionLocal to return the shared in-memory
+    session, the job's db.close() would invalidate the session and break
+    subsequent in_memory_db.refresh(obj) calls in the test.  Making close()
+    a no-op keeps the session (and its identity map) alive for the duration
+    of the test while still honouring any commits / rollbacks the job performs.
+    """
+    def close(self) -> None:  # type: ignore[override]
+        pass  # intentional no-op for test isolation
 
 
 @pytest.fixture
@@ -26,12 +40,12 @@ def in_memory_db():
         poolclass=StaticPool,
     )
     Base.metadata.create_all(bind=engine)
-    SessionLocal = sessionmaker(bind=engine)
+    SessionLocal = sessionmaker(bind=engine, class_=_NoCloseSession)
     session = SessionLocal()
     try:
         yield session
     finally:
-        session.close()
+        session.expunge_all()
         engine.dispose()
 
 

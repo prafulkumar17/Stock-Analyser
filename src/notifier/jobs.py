@@ -17,6 +17,7 @@ from src.notifier.email_templates import (
     render_instant_call_email, render_daily_digest_email,
 )
 from src.notifier.ledger import PaperTradeLedger
+from src.notifier.ledger_writer import write_ledger_workbook
 from src.notifier.price_fetcher import get_close_price
 
 
@@ -26,6 +27,8 @@ logger = logging.getLogger(__name__)
 INSTANT_EMAIL_MIN_CONVICTION = float(
     os.getenv("INSTANT_EMAIL_MIN_CONVICTION", "0.75")
 )
+
+LEDGER_PATH = os.getenv("LEDGER_PATH", "./ledger.xlsx")
 
 
 def _is_instant_criteria(call: BrainCall) -> bool:
@@ -123,8 +126,58 @@ def instant_emit_job():
 
 
 def mark_to_market_job():
-    """Stub — implemented in Task 9."""
-    pass
+    """
+    For every open paper-trade:
+      1. Fetch today's close price for the ticker
+      2. Evaluate exit triggers (target / stop / time)
+      3. If no trigger, mark unrealized P&L
+    Then rewrite the Excel ledger.
+    """
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="mark_to_market")
+    db.add(run); db.commit()
+
+    closed = 0
+    marked = 0
+    skipped = 0
+    try:
+        ledger = PaperTradeLedger(db)
+        open_trades = db.query(PaperTrade).filter_by(status="open").all()
+
+        for trade in open_trades:
+            try:
+                price = get_close_price(trade.ticker)
+                if price is None or price <= 0:
+                    logger.warning(f"no price for {trade.ticker}; skipping")
+                    skipped += 1
+                    continue
+                triggered = ledger.evaluate_exit(trade, current_price=price)
+                if triggered:
+                    closed += 1
+                else:
+                    marked += 1
+            except Exception as e:
+                logger.exception(f"mtm per-trade failure {trade.trade_id}: {e}")
+                skipped += 1
+
+        # Rewrite ledger.xlsx (atomic via temp+rename)
+        try:
+            write_ledger_workbook(db, LEDGER_PATH)
+        except PermissionError:
+            logger.warning(f"ledger file locked at {LEDGER_PATH}; skipping write")
+        except Exception as e:
+            logger.exception(f"ledger write failed: {e}")
+
+        run.status = "success"
+        run.summary = f"{closed} closed, {marked} marked, {skipped} skipped"
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("mark_to_market fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()
 
 
 def daily_digest_job():
