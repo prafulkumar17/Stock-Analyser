@@ -6,14 +6,25 @@ from unittest.mock import MagicMock
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from src.data.database import Base
 
 
 @pytest.fixture
 def in_memory_db():
-    """Fresh in-memory SQLite DB per test, with all tables created."""
-    engine = create_engine("sqlite:///:memory:")
+    """Fresh in-memory SQLite DB per test, with all tables created.
+
+    Uses StaticPool so the single in-memory connection is shared across
+    threads (needed when FastAPI TestClient dispatches endpoints to a
+    worker thread while the test monkeypatches SessionLocal to return
+    this session).
+    """
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     Base.metadata.create_all(bind=engine)
     SessionLocal = sessionmaker(bind=engine)
     session = SessionLocal()
