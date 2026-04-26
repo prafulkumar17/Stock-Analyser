@@ -1,0 +1,52 @@
+"""
+SMTP plumbing for sending HTML emails via Gmail app password.
+
+The single public function `send_html_email(subject, html_body, text_body)`
+constructs a multipart/alternative message and sends it via Gmail's SMTP
+on port 587 with STARTTLS. Credentials come from .env:
+- GMAIL_SENDER_EMAIL
+- GMAIL_APP_PASSWORD (16-char Gmail app password; whitespace stripped)
+- EMAIL_RECIPIENT
+"""
+import os
+import smtplib
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+
+from dotenv import load_dotenv
+
+
+load_dotenv()
+
+
+SMTP_HOST = "smtp.gmail.com"
+SMTP_PORT = 587
+
+
+def send_html_email(subject: str, html_body: str, text_body: str) -> None:
+    """
+    Send a multipart/alternative email with both HTML and plain-text bodies.
+    Raises RuntimeError if credentials are missing.
+    """
+    sender = os.getenv("GMAIL_SENDER_EMAIL")
+    password = os.getenv("GMAIL_APP_PASSWORD", "").replace(" ", "")
+    recipient = os.getenv("EMAIL_RECIPIENT")
+
+    if not sender:
+        raise RuntimeError("GMAIL_SENDER_EMAIL not set in .env")
+    if not password:
+        raise RuntimeError("GMAIL_APP_PASSWORD not set in .env")
+    if not recipient:
+        raise RuntimeError("EMAIL_RECIPIENT not set in .env")
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = sender
+    msg["To"] = recipient
+    msg.attach(MIMEText(text_body, "plain"))
+    msg.attach(MIMEText(html_body, "html"))
+
+    with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as s:
+        s.starttls()
+        s.login(sender, password)
+        s.send_message(msg)
