@@ -45,3 +45,14 @@ httpx
 
 # Moneycontrol
 moneycontrol-api
+
+# Brain — Phase 1
+feedparser              # RSS ingestion
+beautifulsoup4          # NSE/BSE HTML parsing fallback
+
+# Test stack
+pytest
+pytest-asyncio
+respx                   # httpx mocking
+hypothesis              # property tests
+freezegun               # deterministic time in tests
