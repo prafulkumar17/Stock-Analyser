@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from src.api.stock_routes import router as stock_router
 from src.api.analysis_routes import router as analysis_router
 from src.data.database import init_db
+from src.scheduler.routes import router as scheduler_router
 
 app = FastAPI(
     title="Stock Research AI",
@@ -38,12 +39,25 @@ app.add_middleware(
 # Register routers
 app.include_router(stock_router)
 app.include_router(analysis_router)
+app.include_router(scheduler_router)
 
 
 @app.on_event("startup")
 def on_startup():
-    """Initialize database on application startup."""
+    """Initialize database and start the brain scheduler."""
+    import os
     init_db()
+    if os.getenv("APP_DISABLE_SCHEDULER") == "1":
+        return
+    from src.scheduler.scheduler import start as start_scheduler
+    start_scheduler(embedded_in_api=True)
+
+
+@app.on_event("shutdown")
+def on_shutdown():
+    """Cleanly shut down the scheduler."""
+    from src.scheduler.scheduler import stop as stop_scheduler
+    stop_scheduler()
 
 
 @app.get("/")
@@ -62,6 +76,9 @@ async def root():
             "trend": "GET /analysis/trend/{ticker}",
             "news": "GET /analysis/news/{ticker}",
             "moneycontrol_news": "GET /analysis/moneycontrol/{query}",
+            "scheduler_status": "GET /scheduler/status",
+            "scheduler_runs": "GET /scheduler/runs",
+            "active_sectors": "GET/PUT /scheduler/active-sectors",
         },
     }
 
