@@ -132,6 +132,8 @@ class BrainCall(Base):
     thesis_id = Column(String, index=True)
     emit_market_state = Column(String)
     data_freshness = Column(String)
+    sector = Column(String, index=True, nullable=True)
+    generated_by = Column(String, default="news_event")
     timestamp = Column(DateTime, default=datetime.utcnow)
     hour_bucket = Column(Integer, nullable=False)
 
@@ -193,6 +195,28 @@ class PerAssetSnapshotCache(Base):
     ticker = Column(String, primary_key=True)
     snapshot_json = Column(Text, nullable=False)
     as_of = Column(DateTime, default=datetime.utcnow)
+
+
+class ActiveSector(Base):
+    """Sectors currently active for the proactive_scan job. Editable via REST."""
+    __tablename__ = "active_sectors"
+
+    sector = Column(String, primary_key=True)
+    enabled = Column(Boolean, default=True)
+    enabled_at = Column(DateTime, default=datetime.utcnow)
+
+
+class SchedulerJobRun(Base):
+    """Job-run history for the scheduler."""
+    __tablename__ = "scheduler_job_runs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    job_name = Column(String, index=True)
+    started_at = Column(DateTime, default=datetime.utcnow)
+    finished_at = Column(DateTime, nullable=True)
+    status = Column(String)              # 'success' | 'partial' | 'error'
+    summary = Column(Text)
+    error = Column(Text, nullable=True)
 
 
 def init_db():
