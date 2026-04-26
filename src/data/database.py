@@ -6,7 +6,7 @@ import os
 from datetime import datetime
 from sqlalchemy import (
     create_engine, Column, Integer, String, Float, DateTime, Text,
-    Boolean, UniqueConstraint,
+    Boolean, UniqueConstraint, ForeignKey,
 )
 from sqlalchemy.orm import declarative_base, sessionmaker
 from dotenv import load_dotenv
@@ -216,6 +216,57 @@ class SchedulerJobRun(Base):
     finished_at = Column(DateTime, nullable=True)
     status = Column(String)              # 'success' | 'partial' | 'error'
     summary = Column(Text)
+    error = Column(Text, nullable=True)
+
+
+class PaperTrade(Base):
+    """Pseudo-trade — one per emitted brain_call. Carries position lifecycle + P&L."""
+    __tablename__ = "paper_trades"
+
+    trade_id = Column(String, primary_key=True)
+    call_id = Column(String, ForeignKey("brain_calls.call_id"),
+                     unique=True, nullable=False, index=True)
+    ticker = Column(String, index=True)
+    direction = Column(String)                  # BUY / SELL / REVERSE
+    sector = Column(String, index=True)
+    tier = Column(Integer)                      # 1 / 2 / 3
+    conflict_bucket = Column(String)            # Confirmed / News-only / Conflicted
+    generated_by = Column(String)               # news_event / proactive
+
+    # Sizing — fixed per design
+    notional_inr = Column(Float)
+    entry_price = Column(Float)
+    quantity = Column(Float)
+    stop_loss = Column(Float, nullable=True)
+    target_price = Column(Float, nullable=True)
+    time_horizon_days = Column(Integer)
+    expires_at = Column(DateTime)
+
+    # Lifecycle
+    opened_at = Column(DateTime, default=datetime.utcnow)
+    status = Column(String, default="open", index=True)
+    closed_at = Column(DateTime, nullable=True)
+    exit_price = Column(Float, nullable=True)
+    exit_reason = Column(String, nullable=True)
+    realized_pnl_inr = Column(Float, nullable=True)
+    realized_pnl_pct = Column(Float, nullable=True)
+    unrealized_pnl_inr = Column(Float, nullable=True)
+    last_marked_at = Column(DateTime, nullable=True)
+    current_price = Column(Float, nullable=True)
+
+
+class EmailLog(Base):
+    """Per-email audit + dedup gate."""
+    __tablename__ = "email_log"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    sent_at = Column(DateTime, default=datetime.utcnow)
+    email_type = Column(String)                 # 'instant_call' | 'daily_digest'
+    recipient = Column(String)
+    subject = Column(String)
+    related_call_id = Column(String, nullable=True, index=True)
+    digest_date = Column(String, nullable=True, index=True)
+    status = Column(String)                     # 'sent' | 'error'
     error = Column(Text, nullable=True)
 
 
