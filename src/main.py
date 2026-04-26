@@ -71,6 +71,25 @@ async def health_check():
     return {"status": "ok"}
 
 
+@app.post("/brain/run-article")
+async def brain_run_article(article: dict):
+    """
+    Debug endpoint: run the brain for a single article.
+    Body: {"article": {"article_id": "...", "source": "...", "title": "...", ...}}
+    """
+    from src.brain.orchestrator import run_brain_for_article
+    from src.brain.schemas import Article
+    from src.data.database import SessionLocal
+
+    art = Article(**article["article"])
+    db = SessionLocal()
+    try:
+        call_ids = run_brain_for_article(art, db=db)
+        return {"emitted_call_ids": call_ids, "count": len(call_ids)}
+    finally:
+        db.close()
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("src.main:app", host="127.0.0.1", port=8000, reload=True)
