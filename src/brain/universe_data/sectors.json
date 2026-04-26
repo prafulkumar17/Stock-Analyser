@@ -1,0 +1,28 @@
+{
+  "sectors": ["IT", "Banking", "Energy", "Pharma", "Auto", "Metals", "FMCG",
+              "Telecom", "Utilities", "Cement", "Capital Goods", "Consumer Durables",
+              "Insurance", "Retail", "Aviation", "Commodities", "Other"],
+  "ticker_to_sector": {
+    "TCS.NS": "IT", "INFY.NS": "IT", "WIPRO.NS": "IT", "HCLTECH.NS": "IT", "TECHM.NS": "IT",
+    "HDFCBANK.NS": "Banking", "ICICIBANK.NS": "Banking", "SBIN.NS": "Banking",
+    "KOTAKBANK.NS": "Banking", "AXISBANK.NS": "Banking", "INDUSINDBK.NS": "Banking",
+    "BAJFINANCE.NS": "Banking",
+    "RELIANCE.NS": "Energy", "BPCL.NS": "Energy", "HPCL.NS": "Energy", "IOC.NS": "Energy",
+    "ONGC.NS": "Energy", "GAIL.NS": "Energy", "IGL.NS": "Energy", "MGL.NS": "Energy",
+    "PETRONET.NS": "Energy", "COALINDIA.NS": "Energy",
+    "SUNPHARMA.NS": "Pharma", "CIPLA.NS": "Pharma", "DRREDDY.NS": "Pharma", "DIVISLAB.NS": "Pharma",
+    "MARUTI.NS": "Auto", "TATAMOTORS.NS": "Auto", "BAJAJ-AUTO.NS": "Auto",
+    "M&M.NS": "Auto", "HEROMOTOCO.NS": "Auto", "EICHERMOT.NS": "Auto",
+    "TATASTEEL.NS": "Metals", "JSWSTEEL.NS": "Metals", "VEDL.NS": "Metals",
+    "ITC.NS": "FMCG", "HINDUNILVR.NS": "FMCG", "NESTLEIND.NS": "FMCG",
+    "BRITANNIA.NS": "FMCG", "TATACONSUM.NS": "FMCG",
+    "BHARTIARTL.NS": "Telecom",
+    "NTPC.NS": "Utilities", "POWERGRID.NS": "Utilities",
+    "ULTRACEMCO.NS": "Cement", "GRASIM.NS": "Cement",
+    "LT.NS": "Capital Goods", "ADANIPORTS.NS": "Capital Goods", "ADANIENT.NS": "Capital Goods",
+    "ASIANPAINT.NS": "Consumer Durables", "TITAN.NS": "Consumer Durables",
+    "SBILIFE.NS": "Insurance", "HDFCLIFE.NS": "Insurance",
+    "DMART.NS": "Retail",
+    "INDIGO.NS": "Aviation"
+  }
+}
