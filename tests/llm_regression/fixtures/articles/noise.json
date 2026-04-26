@@ -1,0 +1,13 @@
+{
+  "article": {
+    "article_id": "golden-noise",
+    "source": "golden",
+    "title": "Local cricket club wins inter-city tournament",
+    "url": "https://example.com/cricket",
+    "published_at": "2026-04-26T08:00:00Z",
+    "summary": "The Mumbai Tigers defeated Pune Warriors in a low-scoring final. The match was held at Wankhede stadium."
+  },
+  "expected": {
+    "max_total_nodes": 0
+  }
+}

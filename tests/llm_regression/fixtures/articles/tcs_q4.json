@@ -1,0 +1,15 @@
+{
+  "article": {
+    "article_id": "golden-tcs-q4",
+    "source": "golden",
+    "title": "TCS reports Q4 net profit up 12%, beats estimates",
+    "url": "https://example.com/tcs",
+    "published_at": "2026-04-26T18:00:00Z",
+    "summary": "Tata Consultancy Services reported Q4 net profit of Rs 12,000 Cr, beating estimates. Margins expanded 80bps. Mgmt guides FY27 growth above industry."
+  },
+  "expected": {
+    "tier_1_must_include_any": ["TCS.NS"],
+    "directions_for_tier_1": {"TCS.NS": "BUY"},
+    "min_total_nodes": 1
+  }
+}

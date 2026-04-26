@@ -1,0 +1,15 @@
+{
+  "article": {
+    "article_id": "golden-rbi-hold",
+    "source": "golden",
+    "title": "RBI holds repo rate at 6.5%, neutral stance retained",
+    "url": "https://example.com/rbi",
+    "published_at": "2026-04-26T09:00:00Z",
+    "summary": "Reserve Bank of India kept repo unchanged at 6.5%. Inflation forecast at 4.5%. Banking sector unchanged outlook."
+  },
+  "expected": {
+    "tier_1_must_include_any": ["HDFCBANK.NS", "ICICIBANK.NS", "SBIN.NS",
+                                "KOTAKBANK.NS", "AXISBANK.NS", "INDUSINDBK.NS"],
+    "min_total_nodes": 1
+  }
+}

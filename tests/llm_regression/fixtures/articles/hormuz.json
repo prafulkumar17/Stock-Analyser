@@ -1,0 +1,17 @@
+{
+  "article": {
+    "article_id": "golden-hormuz",
+    "source": "golden",
+    "title": "Iran strikes oil tankers in Strait of Hormuz, supplies disrupted",
+    "url": "https://example.com/hormuz",
+    "published_at": "2026-04-26T10:00:00Z",
+    "summary": "Two oil tankers hit overnight in the Strait of Hormuz. Crude prices spiked 8% on supply concerns. Iran threatens further escalation."
+  },
+  "expected": {
+    "tier_1_must_include_any": ["MCX_CRUDE", "MCX_GOLD"],
+    "tier_2_must_include_any": ["IGL.NS", "MGL.NS", "GAIL.NS", "PETRONET.NS",
+                                "HPCL.NS", "BPCL.NS", "IOC.NS", "INDIGO.NS"],
+    "directions_for_tier_1": {"MCX_CRUDE": "BUY", "MCX_GOLD": "BUY"},
+    "min_total_nodes": 3
+  }
+}

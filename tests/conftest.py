@@ -75,3 +75,12 @@ def patched_llm(monkeypatch, fake_llm):
     monkeypatch.setattr("src.ai.llm_provider.get_llm_for_reasoning", lambda *a, **k: fake_llm)
     monkeypatch.setattr("src.ai.llm_provider.get_llm_for_summarization", lambda *a, **k: fake_llm)
     return fake_llm
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--use-real-llm",
+        action="store_true",
+        default=False,
+        help="Enable LLM regression tests against the real Gemini API",
+    )
