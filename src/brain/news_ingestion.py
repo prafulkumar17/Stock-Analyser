@@ -10,6 +10,7 @@ All sources free, no API keys required. Output: list[Article] deduped against
 the processed_articles table.
 """
 import hashlib
+import json
 from typing import Iterable
 
 import feedparser
@@ -67,4 +68,56 @@ def fetch_rss_bundle(feeds: Iterable[tuple[str, str]] | None = None) -> list[Art
                 published_at=published,
                 summary=summary,
             ))
+    return out
+
+
+GDELT_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
+
+
+def fetch_gdelt(
+    query: str = "india OR indian OR mumbai OR rupee OR sensex OR nifty",
+    max_records: int = 50,
+    timespan: str = "1h",
+) -> list[Article]:
+    """
+    Fetch articles from GDELT 2.0 Doc API.
+
+    Args:
+        query: GDELT query string. Defaults to India-focused finance/macro.
+        max_records: cap on results.
+        timespan: lookback window (e.g. "1h", "24h").
+
+    Returns:
+        List of Article. Empty on any error.
+    """
+    params = {
+        "query": query,
+        "mode": "ArtList",
+        "format": "JSON",
+        "timespan": timespan,
+        "maxrecords": str(max_records),
+    }
+    try:
+        resp = httpx.get(GDELT_URL, params=params, timeout=15.0)
+        data = json.loads(resp.text)
+    except Exception as e:
+        print(f"[news_ingestion] GDELT fetch failed: {e}")
+        return []
+
+    out: list[Article] = []
+    for item in data.get("articles", []):
+        title = item.get("title", "").strip()
+        url = item.get("url", "").strip()
+        if not title or not url:
+            continue
+        # GDELT uses YYYYMMDDTHHMMSSZ format
+        pub = item.get("seendate", "")
+        out.append(Article(
+            article_id=_article_id(url, title),
+            source="gdelt",
+            title=title,
+            url=url,
+            published_at=pub,
+            summary="",  # GDELT doesn't provide summary in ArtList mode
+        ))
     return out

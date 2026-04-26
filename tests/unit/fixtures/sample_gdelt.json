@@ -1,0 +1,22 @@
+{
+  "articles": [
+    {
+      "url": "https://reuters.com/iran-strikes",
+      "title": "Iran strikes oil tankers - Reuters",
+      "seendate": "20260426T100000Z",
+      "domain": "reuters.com",
+      "language": "English",
+      "sourcecountry": "United States",
+      "themes": "ENERGY,ARMEDCONFLICT"
+    },
+    {
+      "url": "https://thehindu.com/markets-rally",
+      "title": "Indian markets rally on RBI hold",
+      "seendate": "20260426T093000Z",
+      "domain": "thehindu.com",
+      "language": "English",
+      "sourcecountry": "India",
+      "themes": "ECON_STOCKMARKET"
+    }
+  ]
+}
