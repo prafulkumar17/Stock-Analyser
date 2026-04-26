@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Sample Markets Feed</title>
+    <link>https://example.com</link>
+    <description>Sample</description>
+    <item>
+      <title>Iran strikes oil tankers in Strait of Hormuz</title>
+      <link>https://example.com/iran-strikes</link>
+      <description>Tankers were attacked overnight, raising oil supply concerns.</description>
+      <pubDate>Sun, 26 Apr 2026 10:00:00 +0530</pubDate>
+    </item>
+    <item>
+      <title>TCS beats Q4 estimates</title>
+      <link>https://example.com/tcs-q4</link>
+      <description>TCS reports 12 percent revenue growth.</description>
+      <pubDate>Sun, 26 Apr 2026 09:00:00 +0530</pubDate>
+    </item>
+  </channel>
+</rss>
