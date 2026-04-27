@@ -136,6 +136,31 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         replace_existing=True,
     )
 
+    # Phase 4b-i jobs
+    from src.options.translation_job import option_translation_job
+    from src.options.proactive_job import option_proactive_job
+
+    sched.add_job(
+        option_translation_job,
+        IntervalTrigger(minutes=5),
+        id="option_translation",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+    sched.add_job(
+        option_proactive_job,
+        # First Monday of each month at 09:30 IST.
+        # APScheduler doesn't have "first Monday" directly; we use
+        # CronTrigger(day='1-7', day_of_week='mon', hour=9, minute=30).
+        # That fires only on the Monday that falls in days 1-7 of the month.
+        CronTrigger(day="1-7", day_of_week="mon", hour=9, minute=30, timezone=IST),
+        id="option_proactive",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+
     _seed_active_sectors_if_empty()
     sched.start()
     _scheduler = sched
