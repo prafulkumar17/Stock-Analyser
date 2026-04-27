@@ -20,6 +20,8 @@ from src.notifier.ledger import PaperTradeLedger
 from src.notifier.ledger_writer import write_ledger_workbook
 from src.mf.nav_fetcher import get_nav
 from src.notifier.price_fetcher import get_close_price
+from src.options.chain_fetcher import get_option_premium
+from src.options.ledger_helpers import evaluate_exit_option
 
 
 logger = logging.getLogger(__name__)
@@ -33,7 +35,8 @@ LEDGER_PATH = os.getenv("LEDGER_PATH", "./ledger.xlsx")
 
 
 def _is_instant_criteria(call: BrainCall) -> bool:
-    return (call.tier_depth == 1
+    return ((call.asset_class or "equity") == "equity"
+            and call.tier_depth == 1
             and call.tier_conflict == "Confirmed"
             and (call.conviction or 0.0) >= INSTANT_EMAIL_MIN_CONVICTION)
 
@@ -147,7 +150,14 @@ def mark_to_market_job():
 
         for trade in open_trades:
             try:
-                if trade.asset_class == "mf":
+                if trade.asset_class == "option":
+                    price = get_option_premium(
+                        trade.option_underlying,
+                        trade.option_strike,
+                        trade.option_expiry,
+                        trade.option_type,
+                    )
+                elif trade.asset_class == "mf":
                     price = get_nav(trade.mf_scheme_code)
                 else:
                     price = get_close_price(trade.ticker)
@@ -155,7 +165,10 @@ def mark_to_market_job():
                     logger.warning(f"no price for {trade.ticker}; skipping")
                     skipped += 1
                     continue
-                triggered = ledger.evaluate_exit(trade, current_price=price)
+                if trade.asset_class == "option":
+                    triggered = evaluate_exit_option(db, trade, current_premium=price)
+                else:
+                    triggered = ledger.evaluate_exit(trade, current_price=price)
                 if triggered:
                     closed += 1
                 else:
