@@ -23,13 +23,14 @@ from src.notifier.ledger import STARTING_CAPITAL_INR
 
 
 OPEN_HEADERS = [
-    "trade_id", "call_id", "ticker", "direction", "sector", "tier", "conflict",
-    "generated_by", "opened_at", "entry_price", "quantity", "notional_inr",
-    "stop_loss", "target_price", "time_horizon_days", "expires_at",
+    "trade_id", "call_id", "ticker", "direction", "asset_class", "sector",
+    "tier", "conflict", "generated_by", "opened_at", "entry_price",
+    "quantity", "notional_inr", "stop_loss", "target_price",
+    "time_horizon_days", "expires_at",
     "current_price", "unrealized_pnl_inr", "unrealized_pnl_pct", "days_open",
 ]
 
-CLOSED_HEADERS = OPEN_HEADERS[:18] + [
+CLOSED_HEADERS = OPEN_HEADERS[:19] + [
     "closed_at", "exit_price", "exit_reason",
     "realized_pnl_inr", "realized_pnl_pct", "holding_days",
 ]
@@ -44,6 +45,12 @@ EQUITY_HEADERS = [
     "date", "realized_pnl_today", "unrealized_pnl_total", "cash_inr",
     "open_positions_mtm", "portfolio_equity", "pct_return_today",
     "cumulative_return", "drawdown_from_peak",
+]
+
+MF_HEADERS = [
+    "trade_id", "scheme_code", "scheme_name", "category", "sector",
+    "picked_at", "sharpe_at_pick", "entry_nav", "current_nav", "units",
+    "status", "days_held", "pnl_pct", "pnl_inr", "exit_nav",
 ]
 
 GREEN_FILL = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
@@ -62,6 +69,7 @@ def write_ledger_workbook(db: Session, path: str) -> None:
     _write_closed_sheet(wb, db)
     _write_per_cell_sheet(wb, db)
     _write_equity_sheet(wb, db)
+    _write_mf_sheet(wb, db)              # NEW
 
     tmp = path + ".tmp"
     wb.save(tmp)
@@ -84,8 +92,8 @@ def _write_open_sheet(wb: Workbook, db: Session) -> None:
                           if t.notional_inr else 0.0)
         days_open = (now - t.opened_at).days if t.opened_at else 0
         values = [
-            t.trade_id[:8], t.call_id[:8], t.ticker, t.direction, t.sector,
-            t.tier, t.conflict_bucket, t.generated_by,
+            t.trade_id[:8], t.call_id[:8], t.ticker, t.direction, t.asset_class,
+            t.sector, t.tier, t.conflict_bucket, t.generated_by,
             t.opened_at, t.entry_price, t.quantity, t.notional_inr,
             t.stop_loss, t.target_price, t.time_horizon_days, t.expires_at,
             t.current_price, t.unrealized_pnl_inr, unrealized_pct, days_open,
@@ -109,8 +117,8 @@ def _write_closed_sheet(wb: Workbook, db: Session) -> None:
         days_open = (t.closed_at - t.opened_at).days if t.opened_at and t.closed_at else 0
         holding_days = days_open
         values = [
-            t.trade_id[:8], t.call_id[:8], t.ticker, t.direction, t.sector,
-            t.tier, t.conflict_bucket, t.generated_by,
+            t.trade_id[:8], t.call_id[:8], t.ticker, t.direction, t.asset_class,
+            t.sector, t.tier, t.conflict_bucket, t.generated_by,
             t.opened_at, t.entry_price, t.quantity, t.notional_inr,
             t.stop_loss, t.target_price, t.time_horizon_days, t.expires_at,
             t.current_price, t.unrealized_pnl_inr, unrealized_pct,
@@ -140,7 +148,7 @@ def _write_per_cell_sheet(wb: Workbook, db: Session) -> None:
     worst_exp = float("inf")
 
     for idx, (label, tier, conflict) in enumerate(cells):
-        q = db.query(PaperTrade)
+        q = db.query(PaperTrade).filter(PaperTrade.asset_class == "equity")
         if tier is not None:
             q = q.filter(PaperTrade.tier == tier,
                          PaperTrade.conflict_bucket == conflict)
@@ -266,3 +274,33 @@ def _write_equity_sheet(wb: Workbook, db: Session) -> None:
         prev_equity = equity
         cur = cur + timedelta(days=1)
         row += 1
+
+
+def _write_mf_sheet(wb: Workbook, db: Session) -> None:
+    ws = wb.create_sheet("MF Picks")
+    for col, h in enumerate(MF_HEADERS, 1):
+        ws.cell(row=1, column=col, value=h).font = BOLD
+
+    rows = (db.query(PaperTrade)
+              .filter(PaperTrade.asset_class == "mf")
+              .order_by(desc(PaperTrade.opened_at))
+              .all())
+
+    now = datetime.utcnow()
+    for i, t in enumerate(rows, 2):
+        days_held = (now - t.opened_at).days if t.opened_at else 0
+        if t.status != "open":
+            pnl_inr = t.realized_pnl_inr
+            pnl_pct = t.realized_pnl_pct
+        else:
+            pnl_inr = t.unrealized_pnl_inr
+            pnl_pct = ((t.unrealized_pnl_inr or 0.0) / t.notional_inr
+                       if t.notional_inr else 0.0)
+        values = [
+            t.trade_id[:8], t.mf_scheme_code, t.mf_scheme_name,
+            t.mf_category, t.sector, t.opened_at, t.sharpe_at_pick,
+            t.entry_price, t.current_price, t.quantity,
+            t.status, days_held, pnl_pct, pnl_inr, t.exit_price,
+        ]
+        for col, v in enumerate(values, 1):
+            ws.cell(row=i, column=col, value=v)

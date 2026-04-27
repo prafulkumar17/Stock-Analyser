@@ -61,7 +61,8 @@ def test_writer_creates_4_sheets(in_memory_db, tmp_path):
 
     wb = load_workbook(out)
     assert wb.sheetnames == [
-        "Open Positions", "Closed Positions", "Per-Cell Summary", "Daily Equity Curve",
+        "Open Positions", "Closed Positions", "Per-Cell Summary",
+        "Daily Equity Curve", "MF Picks",
     ]
 
 
