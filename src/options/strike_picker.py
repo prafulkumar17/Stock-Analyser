@@ -34,7 +34,7 @@ def underlying_for_sector(sector: str) -> Optional[str]:
     return "NIFTY"
 
 
-_SHORT_HORIZON_DAYS = 7  # <= this → pick the nearest weekly expiry
+_SHORT_HORIZON_DAYS = 5  # <= this → pick the nearest weekly expiry (per spec)
 
 
 def pick_expiry(
@@ -43,10 +43,10 @@ def pick_expiry(
     """
     Select an NSE expiry appropriate for the given horizon.
 
-    Short horizon (<= 7 days): earliest expiry strictly after today
+    Short horizon (≤5 days): earliest expiry strictly after today
     (nearest weekly expiry is sufficient for a short-dated trade).
 
-    Longer horizon (> 7 days): earliest expiry >= today + time_horizon_days,
+    Longer horizon (>5 days): earliest expiry >= today + time_horizon_days,
     falling back to the longest available when the horizon exceeds all expiries.
 
     Returns None if no expiries are available.
