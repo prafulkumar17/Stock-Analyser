@@ -5,7 +5,9 @@ Two ways to invoke `start()`:
 - embedded_in_api=True  -> called from FastAPI startup hook (in-process)
 - embedded_in_api=False -> called from `python -m src.scheduler.worker`
 
-Both modes register the same 4 jobs against the same in-process
+Both modes register the same 10 jobs (Phases 2-4b-i: news_poll, proactive_scan,
+thesis_expiry, cache_cleanup, instant_emit, mark_to_market, daily_digest,
+mf_scan, option_translation, option_proactive) against the same in-process
 BackgroundScheduler. The flag is purely for reporting via /scheduler/status.
 """
 from typing import Optional
@@ -44,7 +46,7 @@ def _seed_active_sectors_if_empty() -> None:
 
 def start(embedded_in_api: bool = True) -> BackgroundScheduler:
     """
-    Initialise and start the BackgroundScheduler with all 4 jobs.
+    Initialise and start the BackgroundScheduler with all 10 jobs.
 
     Idempotent: a second call returns the existing scheduler.
     """

@@ -361,7 +361,7 @@ def render_daily_digest_email(
       </table>
 
       <p style="font-size: 11px; color: #6b7280; margin-top: 24px;">
-        Full ledger: ./ledger.xlsx (4 sheets) · Run log: GET /scheduler/runs
+        Full ledger: ./ledger.xlsx (6 sheets) · Run log: GET /scheduler/runs
       </p>
     </body></html>
     """
