@@ -196,6 +196,9 @@ def render_daily_digest_email(
     n_sell = sum(1 for c in calls if c.direction == "SELL")
     n_reverse = sum(1 for c in calls if c.direction == "REVERSE")
     n_closed = len(closed_trades)
+    equity_calls = [c for c in calls if (c.asset_class or "equity") == "equity"]
+    mf_calls = [c for c in calls if c.asset_class == "mf"]
+    n_mf = len(mf_calls)
 
     subject = (
         f"[BRAIN] Daily digest · {digest_date.isoformat()} · "
@@ -204,7 +207,7 @@ def render_daily_digest_email(
     )
 
     # Per-cell grid
-    grid = _build_cell_grid(calls)
+    grid = _build_cell_grid(equity_calls)
     cell_rows_html = ""
     for tier_n, tier_label in [(1, "Tier 1 Direct"), (2, "Tier 2 Lateral"), (3, "Tier 3 Speculative")]:
         cells = [grid.get((tier_n, c), 0) for c in ("Confirmed", "News-only", "Conflicted")]
@@ -215,12 +218,41 @@ def render_daily_digest_email(
             f"<td style='padding: 4px 8px; text-align: center;'>{cells[2]}</td></tr>"
         )
 
+    # MF Picks section (Friday only)
+    mf_picks_html = ""
+    if mf_calls:
+        rows = ""
+        for c in mf_calls:
+            rows += (
+                f"<tr><td style='padding: 4px 8px;'>{c.sector or ''}</td>"
+                f"<td style='padding: 4px 8px;'>{c.mf_scheme_name or c.mf_scheme_code or ''}</td>"
+                f"<td style='padding: 4px 8px; text-align: right;'>"
+                f"{(c.sharpe_at_pick or 0):.2f}</td>"
+                f"<td style='padding: 4px 8px; color: #6b7280;'>"
+                f"{c.mf_category or ''}</td></tr>"
+            )
+        mf_picks_html = f"""
+      <h3>MF Picks This Week</h3>
+      <table style="border-collapse: collapse; margin-bottom: 16px; font-size: 13px;">
+        <tr style="background: #f3f4f6;">
+          <th style="padding: 4px 8px;">Sector</th>
+          <th style="padding: 4px 8px;">Scheme</th>
+          <th style="padding: 4px 8px;">Sharpe (1y)</th>
+          <th style="padding: 4px 8px;">Category</th>
+        </tr>
+        {rows}
+      </table>
+"""
+
     # Closed trades summary
     closed_rows_html = ""
     for t in closed_trades:
         pnl_color = COLOR_BUY if (t.realized_pnl_inr or 0) >= 0 else COLOR_SELL
+        asset_label = "mf" if (t.asset_class or "equity") == "mf" else "stock"
+        ticker_display = (t.mf_scheme_name or t.ticker) if asset_label == "mf" else t.ticker
         closed_rows_html += (
-            f"<tr><td style='padding: 4px 8px;'>{escape(t.ticker)}</td>"
+            f"<tr><td style='padding: 4px 8px;'>{escape(asset_label)}</td>"
+            f"<td style='padding: 4px 8px;'>{escape(ticker_display)}</td>"
             f"<td style='padding: 4px 8px;'>{escape(t.direction)}</td>"
             f"<td style='padding: 4px 8px; text-align: right;'>{t.entry_price:.2f}</td>"
             f"<td style='padding: 4px 8px; text-align: right;'>{t.exit_price:.2f}</td>"
@@ -254,6 +286,7 @@ def render_daily_digest_email(
             <td><b>{portfolio_equity:,.0f} ₹</b></td></tr>
       </table>
 
+      {mf_picks_html}
       <h3>Calls by cell (today)</h3>
       <table style="border-collapse: collapse; margin-bottom: 16px;">
         <tr><th></th><th style="padding: 4px 8px;">Confirmed</th>
@@ -265,6 +298,7 @@ def render_daily_digest_email(
       <h3>Closed today</h3>
       <table style="border-collapse: collapse; margin-bottom: 16px; font-size: 13px;">
         <tr style="background: #f3f4f6;">
+          <th style="padding: 4px 8px;">Asset</th>
           <th style="padding: 4px 8px;">Ticker</th>
           <th style="padding: 4px 8px;">Dir</th>
           <th style="padding: 4px 8px;">Entry</th>
@@ -273,7 +307,7 @@ def render_daily_digest_email(
           <th style="padding: 4px 8px;">P&L ₹</th>
           <th style="padding: 4px 8px;">Reason</th>
         </tr>
-        {closed_rows_html or "<tr><td colspan='7' style='padding: 8px; color: #6b7280;'>None.</td></tr>"}
+        {closed_rows_html or "<tr><td colspan='8' style='padding: 8px; color: #6b7280;'>None.</td></tr>"}
       </table>
 
       <p style="font-size: 11px; color: #6b7280; margin-top: 24px;">
