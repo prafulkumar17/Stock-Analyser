@@ -150,3 +150,43 @@ def test_get_option_premium_returns_none_for_missing_expiry():
         # 2026-06-15 not in fixture
         premium = get_option_premium("NIFTY", 23000.0, date(2026, 6, 15), "CE")
     assert premium is None
+
+
+def test_get_chain_does_not_cache_failures():
+    """A 401 must NOT poison the cache — next call retries."""
+    with respx.mock(base_url="https://www.nseindia.com") as mock:
+        route = mock.get("/api/option-chain-indices").mock(
+            side_effect=[
+                httpx.Response(401),
+                httpx.Response(200, json=_fake_chain_response()),
+            ]
+        )
+        first = get_chain("NIFTY")
+        second = get_chain("NIFTY")
+    assert first is None
+    assert second is not None      # cache wasn't poisoned
+    assert route.call_count == 2   # both attempts hit network
+
+
+def test_get_option_premium_returns_none_when_lastprice_missing():
+    """CE/PE leg present but no 'lastPrice' key → None (not 0.0)."""
+    fixture = {
+        "records": {
+            "underlyingValue": 23000.0,
+            "expiryDates": ["2026-05-08"],
+            "data": [
+                {
+                    "strikePrice": 23000,
+                    "expiryDate": "2026-05-08",
+                    "CE": {"openInterest": 0},  # no lastPrice
+                    "PE": {"lastPrice": 100.0},
+                }
+            ],
+        }
+    }
+    with respx.mock(base_url="https://www.nseindia.com") as mock:
+        mock.get("/api/option-chain-indices").mock(
+            return_value=httpx.Response(200, json=fixture)
+        )
+        premium = get_option_premium("NIFTY", 23000.0, date(2026, 5, 8), "CE")
+    assert premium is None

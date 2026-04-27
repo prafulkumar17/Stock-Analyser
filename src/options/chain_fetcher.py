@@ -23,7 +23,7 @@ NSE_HEADERS = {
     "Referer": "https://www.nseindia.com/option-chain",
 }
 
-_CACHE: dict[tuple[str, date], Optional[dict]] = {}
+_CACHE: dict[tuple[str, date], dict] = {}
 
 
 def get_chain(underlying: str) -> Optional[dict]:
@@ -42,12 +42,10 @@ def get_chain(underlying: str) -> Optional[dict]:
         )
         if resp.status_code != 200:
             print(f"[chain_fetcher] {underlying} got status {resp.status_code}")
-            _CACHE[cache_key] = None
             return None
         data = resp.json()
     except Exception as e:
         print(f"[chain_fetcher] {underlying} fetch failed: {e}")
-        _CACHE[cache_key] = None
         return None
 
     _CACHE[cache_key] = data
@@ -109,9 +107,14 @@ def get_option_premium(
                 continue
         if row_expiry != expiry:
             continue
-        leg = row.get(option_type, {})
+        leg = row.get(option_type)
+        if not leg:
+            return None
+        price = leg.get("lastPrice")
+        if price is None:
+            return None
         try:
-            return float(leg.get("lastPrice", 0)) if leg else None
+            return float(price)
         except (ValueError, TypeError):
             return None
     return None
