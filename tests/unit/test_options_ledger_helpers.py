@@ -1,0 +1,118 @@
+"""Tests for option-specific ledger helpers."""
+from datetime import datetime, date, timedelta
+from uuid import uuid4
+
+import pytest
+
+from src.data.database import BrainCall, PaperTrade
+from src.options.ledger_helpers import (
+    open_option_trade, evaluate_exit_option,
+    OPTION_STOP_RATIO, OPTION_TARGET_RATIO,
+)
+
+
+def _seed_call(db, call_id="c-opt-1", direction="BUY", expiry=date(2026, 5, 8)):
+    c = BrainCall(
+        call_id=call_id, article_id=f"a-{call_id}",
+        ticker=f"NIFTY-23000-CE-{expiry.isoformat()}", direction=direction,
+        entry_price="x", entry_window="now",
+        time_horizon_days=(expiry - date.today()).days, reasoning="r",
+        tier_depth=1, tier_conflict="Confirmed", conviction=0.85,
+        ripple_chain_json="[]", source_news_json="[]", per_asset_snapshot_json="{}",
+        thesis_id=str(uuid4()), emit_market_state="open", data_freshness="fresh",
+        sector="IT", generated_by="option_translation", hour_bucket=12345,
+        asset_class="option",
+        option_underlying="NIFTY", option_type="CE",
+        option_strike=23000.0, option_expiry=expiry,
+        option_lot_size=50, option_lots=1,
+    )
+    db.add(c); db.commit()
+    return c
+
+
+def test_open_option_trade_creates_trade(in_memory_db):
+    call = _seed_call(in_memory_db)
+    trade = open_option_trade(
+        in_memory_db, call,
+        premium=145.30, lot_size=50, lots=1, straddle_id=None,
+    )
+    assert trade.asset_class == "option"
+    assert trade.entry_price == 145.30
+    assert trade.quantity == 50.0
+    assert trade.notional_inr == pytest.approx(145.30 * 50 * 1)
+    assert trade.option_underlying == "NIFTY"
+    assert trade.option_strike == 23000.0
+    assert trade.option_lot_size == 50
+    assert trade.option_lots == 1
+    assert trade.straddle_id is None
+    assert trade.status == "open"
+
+
+def test_open_option_trade_with_straddle_id(in_memory_db):
+    call = _seed_call(in_memory_db, call_id="c-straddle")
+    sid = uuid4().hex
+    trade = open_option_trade(
+        in_memory_db, call,
+        premium=200.0, lot_size=50, lots=1, straddle_id=sid,
+    )
+    assert trade.straddle_id == sid
+
+
+def test_open_option_trade_idempotent_on_call_id(in_memory_db):
+    call = _seed_call(in_memory_db)
+    t1 = open_option_trade(in_memory_db, call,
+                            premium=145.30, lot_size=50, lots=1)
+    t2 = open_option_trade(in_memory_db, call,
+                            premium=145.30, lot_size=50, lots=1)
+    assert t1.trade_id == t2.trade_id  # same trade returned, not duplicate
+
+
+def test_evaluate_exit_target_hit(in_memory_db):
+    call = _seed_call(in_memory_db)
+    trade = open_option_trade(in_memory_db, call,
+                               premium=100.0, lot_size=50, lots=1)
+    # Premium doubled → target hit
+    closed = evaluate_exit_option(in_memory_db, trade, current_premium=210.0)
+    assert closed is True
+    assert trade.status == "closed_target"
+    assert trade.exit_price == 200.0  # closed AT target (entry × 2)
+    assert trade.realized_pnl_inr == pytest.approx((200.0 - 100.0) * 50)
+
+
+def test_evaluate_exit_stop_hit(in_memory_db):
+    call = _seed_call(in_memory_db)
+    trade = open_option_trade(in_memory_db, call,
+                               premium=100.0, lot_size=50, lots=1)
+    # Premium halved → stop hit
+    closed = evaluate_exit_option(in_memory_db, trade, current_premium=45.0)
+    assert closed is True
+    assert trade.status == "closed_stop"
+    assert trade.exit_price == 50.0  # closed AT stop (entry × 0.5)
+    assert trade.realized_pnl_inr == pytest.approx((50.0 - 100.0) * 50)
+    assert trade.realized_pnl_inr < 0
+
+
+def test_evaluate_exit_time_expired(in_memory_db):
+    """Position closes on expiry-day-minus-1 at current premium."""
+    expiry = date.today() + timedelta(days=1)  # tomorrow → today is expiry-1
+    call = _seed_call(in_memory_db, expiry=expiry)
+    trade = open_option_trade(in_memory_db, call,
+                               premium=100.0, lot_size=50, lots=1)
+    closed = evaluate_exit_option(in_memory_db, trade, current_premium=85.0)
+    assert closed is True
+    assert trade.status == "closed_time"
+    assert trade.exit_price == 85.0  # closed at current
+    assert trade.exit_reason == "closed_time"
+
+
+def test_evaluate_exit_no_trigger_marks_unrealized(in_memory_db):
+    expiry = date.today() + timedelta(days=10)  # comfortable buffer
+    call = _seed_call(in_memory_db, expiry=expiry)
+    trade = open_option_trade(in_memory_db, call,
+                               premium=100.0, lot_size=50, lots=1)
+    # Modest move neither hits stop nor target
+    closed = evaluate_exit_option(in_memory_db, trade, current_premium=120.0)
+    assert closed is False
+    assert trade.status == "open"
+    assert trade.current_price == 120.0
+    assert trade.unrealized_pnl_inr == pytest.approx((120.0 - 100.0) * 50)
