@@ -1,0 +1,156 @@
+"""
+option_proactive_job — first Monday of each month, 09:30 IST.
+
+Opens an ATM straddle (CE + PE) on NIFTY and another on BankNIFTY for the
+current month's monthly expiry. Each straddle = 2 PaperTrades sharing a
+common straddle_id.
+"""
+import logging
+import time
+from datetime import datetime, date, timedelta
+from typing import Optional
+from uuid import uuid4
+
+from src.data.database import (
+    BrainCall, PaperTrade, SessionLocal, SchedulerJobRun,
+)
+from src.options.chain_fetcher import (
+    get_underlying_spot, get_option_premium, get_available_expiries,
+)
+from src.options.strike_picker import pick_atm_strike
+from src.options.ledger_helpers import open_option_trade
+
+
+logger = logging.getLogger(__name__)
+
+
+def _monthly_expiry(underlying: str, today: date) -> Optional[date]:
+    """Pick the current month's monthly expiry, or next month's if <7 days away."""
+    available = get_available_expiries(underlying)
+    if not available:
+        return None
+    # Monthly expiry = last Thursday in a given month (which NSE serves).
+    # We pick the one in the current calendar month with a >7 day buffer,
+    # else next month's.
+    cutoff = today + timedelta(days=7)
+    # Find expiries in this calendar month
+    this_month = [e for e in available if e.year == today.year and e.month == today.month]
+    if this_month:
+        latest_this_month = max(this_month)
+        if latest_this_month >= cutoff:
+            return latest_this_month
+    # Fall through to next month's latest
+    next_year = today.year + (1 if today.month == 12 else 0)
+    next_month_num = 1 if today.month == 12 else today.month + 1
+    next_month = [e for e in available if e.year == next_year and e.month == next_month_num]
+    if next_month:
+        return max(next_month)
+    # Fall back to longest available
+    return available[-1]
+
+
+def _has_open_option(db, underlying, strike, expiry, option_type) -> bool:
+    return db.query(PaperTrade).filter_by(
+        option_underlying=underlying, option_strike=strike,
+        option_expiry=expiry, option_type=option_type,
+        status="open",
+    ).first() is not None
+
+
+def _lot_size_for(underlying: str) -> int:
+    return 50 if underlying == "NIFTY" else 15
+
+
+def _emit_leg(db, *, underlying, strike, expiry, option_type, premium,
+              straddle_id) -> None:
+    """Create BrainCall + PaperTrade for one leg of a straddle (atomic)."""
+    synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
+                    f"{expiry.isoformat()}")
+    lot_size = _lot_size_for(underlying)
+    today = date.today()
+    bc = BrainCall(
+        call_id=uuid4().hex,
+        article_id=f"option-proactive-{straddle_id}-{option_type}",
+        ticker=synthetic_id,
+        direction="BUY",
+        entry_price=f"premium {premium:.2f}",
+        entry_window="market open",
+        stop_loss=None, target_price=None,
+        time_horizon_days=(expiry - today).days,
+        reasoning=(f"Proactive monthly straddle: {underlying} {strike} "
+                   f"{option_type} expiring {expiry.isoformat()}."),
+        tier_depth=1, tier_conflict="Confirmed", conviction=0.6,
+        ripple_chain_json="[]", source_news_json="[]", per_asset_snapshot_json="{}",
+        thesis_id=uuid4().hex,
+        emit_market_state="open", data_freshness="fresh",
+        sector=None, generated_by="option_proactive",
+        hour_bucket=int(time.time() // 3600),
+        asset_class="option",
+        option_underlying=underlying,
+        option_type=option_type,
+        option_strike=float(strike),
+        option_expiry=expiry,
+        option_lot_size=lot_size,
+        option_lots=1,
+        straddle_id=straddle_id,
+    )
+    db.add(bc)
+    try:
+        # open_option_trade calls db.commit() internally, which atomically
+        # commits BOTH the BrainCall add and the PaperTrade insert.
+        open_option_trade(db, bc, premium=premium, lot_size=lot_size,
+                          lots=1, straddle_id=straddle_id)
+    except Exception:
+        db.rollback()
+        raise
+
+
+def option_proactive_job():
+    """Open monthly ATM straddles on NIFTY and BankNIFTY."""
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="option_proactive")
+    db.add(run); db.commit()
+    summaries: list[str] = []
+    today = date.today()
+    try:
+        for underlying in ("NIFTY", "BANKNIFTY"):
+            try:
+                spot = get_underlying_spot(underlying)
+                if spot is None:
+                    summaries.append(f"{underlying}: skipped (no spot)")
+                    continue
+                expiry = _monthly_expiry(underlying, today)
+                if expiry is None:
+                    summaries.append(f"{underlying}: skipped (no expiry)")
+                    continue
+                strike = pick_atm_strike(underlying, spot)
+                straddle_id = uuid4().hex
+
+                legs_emitted = 0
+                for option_type in ("CE", "PE"):
+                    if _has_open_option(db, underlying, strike, expiry, option_type):
+                        continue
+                    premium = get_option_premium(underlying, strike, expiry, option_type)
+                    if premium is None or premium <= 0:
+                        continue
+                    _emit_leg(db, underlying=underlying, strike=strike,
+                              expiry=expiry, option_type=option_type,
+                              premium=premium, straddle_id=straddle_id)
+                    legs_emitted += 1
+                summaries.append(
+                    f"{underlying}: {legs_emitted} legs at {strike} ({expiry.isoformat()})"
+                )
+            except Exception as e:
+                logger.exception(f"proactive scan for {underlying} failed: {e}")
+                summaries.append(f"{underlying}: failed ({e})")
+
+        run.status = "success"
+        run.summary = "; ".join(summaries) if summaries else "no underlyings"
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("option_proactive fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()
