@@ -1,0 +1,175 @@
+"""
+option_translation_job — every 5 min.
+
+For new BrainCalls in (last_run, now] with asset_class='equity', high-conviction
+(tier=1, Confirmed, conv≥0.75): translate to a NIFTY/BankNIFTY index option per
+the rules in spec. Cooldown prevents duplicate (underlying, strike, expiry, CE/PE).
+"""
+import logging
+import time
+from datetime import datetime, date
+from typing import Optional
+from uuid import uuid4
+
+from src.data.database import (
+    BrainCall, PaperTrade, SessionLocal, SchedulerJobRun,
+)
+from src.options.chain_fetcher import (
+    get_underlying_spot, get_option_premium,
+)
+from src.options.strike_picker import (
+    pick_atm_strike, underlying_for_sector, pick_expiry,
+)
+from src.options.ledger_helpers import open_option_trade
+
+
+logger = logging.getLogger(__name__)
+
+INSTANT_CONVICTION_THRESHOLD = 0.75
+
+
+def _is_high_conviction_equity(call: BrainCall) -> bool:
+    return ((call.asset_class or "equity") == "equity"
+            and call.tier_depth == 1
+            and call.tier_conflict == "Confirmed"
+            and (call.conviction or 0.0) >= INSTANT_CONVICTION_THRESHOLD)
+
+
+def _has_open_option(db, underlying, strike, expiry, option_type) -> bool:
+    return db.query(PaperTrade).filter_by(
+        option_underlying=underlying,
+        option_strike=strike,
+        option_expiry=expiry,
+        option_type=option_type,
+        status="open",
+    ).first() is not None
+
+
+def _already_translated(db, source_call_id: str) -> bool:
+    """True if we've already emitted an option for this source equity call."""
+    return db.query(BrainCall).filter_by(
+        article_id=f"option-translate-{source_call_id}",
+        asset_class="option",
+    ).first() is not None
+
+
+def _lot_size_for(underlying: str) -> int:
+    return 50 if underlying == "NIFTY" else 15
+
+
+def option_translation_job():
+    """Translate high-conviction equity BrainCalls into index option positions."""
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="option_translation")
+    db.add(run); db.commit()
+
+    emitted = 0
+    skipped_low_conv = 0
+    skipped_cooldown = 0
+    skipped_no_quote = 0
+    skipped_already_translated = 0
+    skipped_unsupported_sector = 0
+    try:
+        # Find high-conviction equity calls without an existing translation
+        candidates = (db.query(BrainCall)
+                        .filter(BrainCall.asset_class == "equity")
+                        .all())
+        today = date.today()
+
+        for call in candidates:
+            try:
+                if not _is_high_conviction_equity(call):
+                    skipped_low_conv += 1
+                    continue
+                if _already_translated(db, call.call_id):
+                    skipped_already_translated += 1
+                    continue
+
+                underlying = underlying_for_sector(call.sector or "")
+                if underlying is None:
+                    skipped_unsupported_sector += 1
+                    continue
+
+                spot = get_underlying_spot(underlying)
+                if spot is None:
+                    logger.warning(f"no spot for {underlying}; skipping {call.call_id}")
+                    continue
+                expiry = pick_expiry(underlying, call.time_horizon_days or 5, today)
+                if expiry is None:
+                    logger.warning(f"no expiry for {underlying}; skipping {call.call_id}")
+                    continue
+                strike = pick_atm_strike(underlying, spot)
+                option_type = "CE" if call.direction == "BUY" else "PE"
+
+                if _has_open_option(db, underlying, strike, expiry, option_type):
+                    skipped_cooldown += 1
+                    continue
+
+                premium = get_option_premium(underlying, strike, expiry, option_type)
+                if premium is None or premium <= 0:
+                    skipped_no_quote += 1
+                    continue
+
+                synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
+                                f"{expiry.isoformat()}")
+                lot_size = _lot_size_for(underlying)
+                option_call = BrainCall(
+                    call_id=uuid4().hex,
+                    article_id=f"option-translate-{call.call_id}",
+                    ticker=synthetic_id,
+                    direction="BUY",  # always BUY in v1
+                    entry_price=f"premium {premium:.2f}",
+                    entry_window="now",
+                    stop_loss=None,
+                    target_price=None,
+                    time_horizon_days=(expiry - today).days,
+                    reasoning=(f"Option translation of {call.ticker} {call.direction} "
+                               f"({call.tier_conflict}, conv {call.conviction:.2f})"),
+                    tier_depth=1,
+                    tier_conflict="Confirmed",
+                    conviction=call.conviction,
+                    ripple_chain_json="[]",
+                    source_news_json="[]",
+                    per_asset_snapshot_json="{}",
+                    thesis_id=uuid4().hex,
+                    emit_market_state=call.emit_market_state,
+                    data_freshness="fresh",
+                    sector=call.sector,
+                    generated_by="option_translation",
+                    hour_bucket=int(time.time() // 3600),
+                    asset_class="option",
+                    option_underlying=underlying,
+                    option_type=option_type,
+                    option_strike=float(strike),
+                    option_expiry=expiry,
+                    option_lot_size=lot_size,
+                    option_lots=1,
+                    straddle_id=None,
+                )
+                db.add(option_call); db.commit()
+
+                open_option_trade(
+                    db, option_call,
+                    premium=premium, lot_size=lot_size, lots=1, straddle_id=None,
+                )
+                emitted += 1
+            except Exception as e:
+                logger.exception(f"translation failed for {call.call_id}: {e}")
+
+        run.status = "success"
+        run.summary = (
+            f"{emitted} emitted; "
+            f"skipped: {skipped_low_conv} low_conv, "
+            f"{skipped_already_translated} already, "
+            f"{skipped_unsupported_sector} sector, "
+            f"{skipped_cooldown} cooldown, "
+            f"{skipped_no_quote} no_quote"
+        )
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("option_translation fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()

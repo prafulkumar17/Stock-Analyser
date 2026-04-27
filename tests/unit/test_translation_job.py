@@ -1,0 +1,184 @@
+"""Tests for option_translation_job."""
+from datetime import datetime, date, timedelta
+from unittest.mock import patch
+from uuid import uuid4
+
+import pytest
+
+from src.data.database import BrainCall, PaperTrade, SchedulerJobRun
+from src.options.translation_job import option_translation_job
+
+
+def _seed_eq_call(db, *, call_id, sector="IT", direction="BUY",
+                  conv=0.85, tier=1, conflict="Confirmed",
+                  time_horizon=5, ticker="TCS.NS"):
+    c = BrainCall(
+        call_id=call_id, article_id=f"a-{call_id}", ticker=ticker, direction=direction,
+        entry_price="x", entry_window="x",
+        stop_loss=3700.0, target_price=3900.0,
+        time_horizon_days=time_horizon, reasoning="r",
+        tier_depth=tier, tier_conflict=conflict, conviction=conv,
+        ripple_chain_json="[]", source_news_json="[]", per_asset_snapshot_json="{}",
+        thesis_id=str(uuid4()), emit_market_state="open", data_freshness="fresh",
+        sector=sector, generated_by="news_event", hour_bucket=12345,
+        timestamp=datetime.utcnow(),
+        # asset_class defaults to 'equity'
+    )
+    db.add(c); db.commit()
+    return c
+
+
+def test_translation_emits_option_for_high_conviction_equity(
+    in_memory_db, monkeypatch,
+):
+    _seed_eq_call(in_memory_db, call_id="c-it-buy", sector="IT")
+
+    monkeypatch.setattr("src.options.translation_job.SessionLocal",
+                        lambda: in_memory_db)
+    monkeypatch.setattr("src.options.translation_job.get_underlying_spot",
+                        lambda u: 23042.50)
+    monkeypatch.setattr("src.options.translation_job.pick_expiry",
+                        lambda u, h, today: date(2026, 5, 8))
+    monkeypatch.setattr("src.options.translation_job.get_option_premium",
+                        lambda u, s, e, t: 145.30)
+
+    option_translation_job()
+
+    option_calls = in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").all()
+    assert len(option_calls) == 1
+    oc = option_calls[0]
+    assert oc.option_underlying == "NIFTY"
+    assert oc.option_type == "CE"
+    assert oc.option_strike == 23050  # ATM rounded from 23042.50 → 23050
+    assert oc.generated_by == "option_translation"
+
+    trades = in_memory_db.query(PaperTrade).filter_by(asset_class="option").all()
+    assert len(trades) == 1
+
+
+def test_translation_skips_low_conviction(in_memory_db, monkeypatch):
+    _seed_eq_call(in_memory_db, call_id="c-low", conv=0.7)
+
+    monkeypatch.setattr("src.options.translation_job.SessionLocal",
+                        lambda: in_memory_db)
+
+    option_translation_job()
+
+    assert in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").count() == 0
+
+
+def test_translation_skips_non_confirmed(in_memory_db, monkeypatch):
+    _seed_eq_call(in_memory_db, call_id="c-newsonly",
+                  conflict="News-only", conv=0.85)
+    monkeypatch.setattr("src.options.translation_job.SessionLocal",
+                        lambda: in_memory_db)
+
+    option_translation_job()
+
+    assert in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").count() == 0
+
+
+def test_translation_skips_commodities(in_memory_db, monkeypatch):
+    _seed_eq_call(in_memory_db, call_id="c-comm", sector="Commodities")
+    monkeypatch.setattr("src.options.translation_job.SessionLocal",
+                        lambda: in_memory_db)
+
+    option_translation_job()
+
+    assert in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").count() == 0
+
+
+def test_translation_banking_maps_to_banknifty(in_memory_db, monkeypatch):
+    _seed_eq_call(in_memory_db, call_id="c-bank", sector="Banking",
+                  ticker="HDFCBANK.NS")
+    monkeypatch.setattr("src.options.translation_job.SessionLocal",
+                        lambda: in_memory_db)
+    monkeypatch.setattr("src.options.translation_job.get_underlying_spot",
+                        lambda u: 49567.0)
+    monkeypatch.setattr("src.options.translation_job.pick_expiry",
+                        lambda u, h, today: date(2026, 5, 8))
+    monkeypatch.setattr("src.options.translation_job.get_option_premium",
+                        lambda u, s, e, t: 520.0)
+
+    option_translation_job()
+
+    oc = in_memory_db.query(BrainCall).filter_by(asset_class="option").one()
+    assert oc.option_underlying == "BANKNIFTY"
+    assert oc.option_strike == 49600  # round to nearest 100
+
+
+def test_translation_sell_signal_emits_pe(in_memory_db, monkeypatch):
+    _seed_eq_call(in_memory_db, call_id="c-sell", direction="SELL")
+    monkeypatch.setattr("src.options.translation_job.SessionLocal",
+                        lambda: in_memory_db)
+    monkeypatch.setattr("src.options.translation_job.get_underlying_spot",
+                        lambda u: 23000.0)
+    monkeypatch.setattr("src.options.translation_job.pick_expiry",
+                        lambda u, h, today: date(2026, 5, 8))
+    monkeypatch.setattr("src.options.translation_job.get_option_premium",
+                        lambda u, s, e, t: 102.50)
+
+    option_translation_job()
+
+    oc = in_memory_db.query(BrainCall).filter_by(asset_class="option").one()
+    assert oc.option_type == "PE"
+
+
+def test_translation_cooldown_skips_duplicate_contracts(
+    in_memory_db, monkeypatch,
+):
+    """Two same-sector high-conviction calls in same hour → only 1 option opened."""
+    _seed_eq_call(in_memory_db, call_id="c-it-1", sector="IT",
+                  ticker="TCS.NS")
+    _seed_eq_call(in_memory_db, call_id="c-it-2", sector="IT",
+                  ticker="INFY.NS")
+
+    monkeypatch.setattr("src.options.translation_job.SessionLocal",
+                        lambda: in_memory_db)
+    monkeypatch.setattr("src.options.translation_job.get_underlying_spot",
+                        lambda u: 23000.0)
+    monkeypatch.setattr("src.options.translation_job.pick_expiry",
+                        lambda u, h, today: date(2026, 5, 8))
+    monkeypatch.setattr("src.options.translation_job.get_option_premium",
+                        lambda u, s, e, t: 145.30)
+
+    option_translation_job()
+
+    assert in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").count() == 1
+
+
+def test_translation_records_run_summary(in_memory_db, monkeypatch):
+    monkeypatch.setattr("src.options.translation_job.SessionLocal",
+                        lambda: in_memory_db)
+
+    option_translation_job()
+
+    runs = in_memory_db.query(SchedulerJobRun).filter_by(
+        job_name="option_translation").all()
+    assert len(runs) == 1
+    assert runs[0].status == "success"
+
+
+def test_translation_skips_when_premium_unavailable(
+    in_memory_db, monkeypatch,
+):
+    _seed_eq_call(in_memory_db, call_id="c-no-premium")
+
+    monkeypatch.setattr("src.options.translation_job.SessionLocal",
+                        lambda: in_memory_db)
+    monkeypatch.setattr("src.options.translation_job.get_underlying_spot",
+                        lambda u: 23000.0)
+    monkeypatch.setattr("src.options.translation_job.pick_expiry",
+                        lambda u, h, today: date(2026, 5, 8))
+    monkeypatch.setattr("src.options.translation_job.get_option_premium",
+                        lambda u, s, e, t: None)  # no quote
+
+    option_translation_job()
+
+    assert in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").count() == 0
