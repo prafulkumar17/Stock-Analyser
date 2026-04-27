@@ -11,6 +11,7 @@ if sys.stdout and hasattr(sys.stdout, 'encoding') and sys.stdout.encoding.lower(
     sys.stderr = codecs.getwriter('utf-8')(sys.stderr.buffer, 'xmlcharrefreplace')
 
 from fastapi import FastAPI
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from src.api.stock_routes import router as stock_router
 from src.api.analysis_routes import router as analysis_router
@@ -101,7 +102,7 @@ async def brain_run_article(article: dict):
     art = Article(**article["article"])
     db = SessionLocal()
     try:
-        call_ids = run_brain_for_article(art, db=db)
+        call_ids = await run_in_threadpool(run_brain_for_article, art, db=db)
         return {"emitted_call_ids": call_ids, "count": len(call_ids)}
     finally:
         db.close()

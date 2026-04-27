@@ -83,6 +83,8 @@ def get_mc_latest_news() -> list:
 
         articles = []
         for item in raw:
+            if not isinstance(item, dict):
+                continue
             articles.append({
                 "title": item.get("Title:", "") or item.get("title", ""),
                 "link": item.get("Link:", "") or item.get("link", ""),
@@ -91,6 +93,10 @@ def get_mc_latest_news() -> list:
                 "source": "Moneycontrol",
             })
         return articles
+    except AttributeError:
+        # Library's HTML scraper failed (Moneycontrol page structure drifted).
+        # Expected and recoverable — fall back to empty.
+        return []
     except Exception as e:
         print(f"[MoneycontrolService] get_latest_news error: {e}")
         return []
@@ -116,6 +122,8 @@ def get_mc_business_news() -> list:
 
         articles = []
         for item in raw:
+            if not isinstance(item, dict):
+                continue
             articles.append({
                 "title": item.get("Title:", "") or item.get("title", ""),
                 "link": item.get("Link:", "") or item.get("link", ""),
@@ -124,6 +132,10 @@ def get_mc_business_news() -> list:
                 "source": "Moneycontrol",
             })
         return articles
+    except AttributeError:
+        # Library's HTML scraper failed (Moneycontrol page structure drifted).
+        # Expected and recoverable — fall back to empty.
+        return []
     except Exception as e:
         print(f"[MoneycontrolService] get_business_news error: {e}")
         return []
