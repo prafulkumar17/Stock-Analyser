@@ -1,46 +1,25 @@
 import { useState } from 'react';
-import axios from 'axios';
-import { Search, Loader2, TrendingUp, TrendingDown, Minus, ShieldAlert, BarChart3, Newspaper, BrainCircuit } from 'lucide-react';
+import { BrainCircuit, BarChart3, ListChecks, Coins, BookOpen, Activity, Newspaper } from 'lucide-react';
+import FullAnalysis from './components/FullAnalysis';
+import WatchlistScanner from './components/WatchlistScanner';
+import CommodityResearch from './components/CommodityResearch';
+import StockResearch from './components/StockResearch';
+import IndividualAnalysis from './components/IndividualAnalysis';
+import NewsSearch from './components/NewsSearch';
 import './App.css';
 
-// Base API URL
-const API_BASE = 'http://127.0.0.1:8000';
+const VIEWS = [
+  { key: 'full', label: 'Full Analysis', icon: BarChart3, component: FullAnalysis },
+  { key: 'scan', label: 'Watchlist Scan', icon: ListChecks, component: WatchlistScanner },
+  { key: 'individual', label: 'Individual Tabs', icon: Activity, component: IndividualAnalysis },
+  { key: 'research', label: 'Stock Research', icon: BookOpen, component: StockResearch },
+  { key: 'commodity', label: 'Commodities', icon: Coins, component: CommodityResearch },
+  { key: 'news', label: 'News Search', icon: Newspaper, component: NewsSearch },
+];
 
 function App() {
-  const [ticker, setTicker] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [report, setReport] = useState(null);
-
-  const analyzeStock = async (e) => {
-    e.preventDefault();
-    if (!ticker.trim()) return;
-
-    setLoading(true);
-    setError(null);
-    setReport(null);
-
-    try {
-      const response = await axios.post(`${API_BASE}/stock/analyze/${ticker.trim().toUpperCase()}`);
-      setReport(response.data);
-    } catch (err) {
-      setError(err.response?.data?.detail || 'Failed to fetch analysis. Ensure backend is running.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const getDecisionColor = (decision) => {
-    if (decision === 'BUY') return 'var(--success)';
-    if (decision === 'SELL') return 'var(--danger)';
-    return 'var(--warning)';
-  };
-
-  const getDecisionIcon = (decision) => {
-    if (decision === 'BUY') return <TrendingUp size={24} color="var(--success)" />;
-    if (decision === 'SELL') return <TrendingDown size={24} color="var(--danger)" />;
-    return <Minus size={24} color="var(--warning)" />;
-  };
+  const [view, setView] = useState('full');
+  const Active = VIEWS.find((v) => v.key === view)?.component ?? FullAnalysis;
 
   return (
     <div className="app-container">
@@ -51,154 +30,22 @@ function App() {
         </div>
         <p>Premium AI-Powered Market Intelligence</p>
 
-        <form onSubmit={analyzeStock} className="search-form glass-card">
-          <div className="search-input-wrapper">
-            <Search className="search-icon" size={20} />
-            <input
-              type="text"
-              placeholder="Enter Ticker (e.g. TCS.NS, AAPL)"
-              value={ticker}
-              onChange={(e) => setTicker(e.target.value)}
-              className="search-input"
-            />
-          </div>
-          <button type="submit" className="search-btn" disabled={loading || !ticker}>
-            {loading ? <Loader2 className="animate-spin" size={20} /> : 'Analyze'}
-          </button>
-        </form>
+        <nav className="main-nav">
+          {VIEWS.map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setView(key)}
+              className={`nav-tab ${view === key ? 'active' : ''}`}
+            >
+              <Icon size={16} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
       </header>
 
-      {error && (
-        <div className="error-message glass-card animate-fade-in">
-          <ShieldAlert color="var(--danger)" />
-          <p>{error}</p>
-        </div>
-      )}
-
-      {loading && (
-        <div className="loading-state animate-fade-in">
-          <div className="pulse-circle"></div>
-          <p>Running comprehensive market analysis...</p>
-        </div>
-      )}
-
-      {report && !loading && (
-        <main className="dashboard animate-fade-in" style={{ animationDelay: '0.2s' }}>
-
-          {/* Top Section: Hero Decision */}
-          <section className="glass-card hero-section" style={{ borderTop: `4px solid ${getDecisionColor(report.decision.decision)}` }}>
-            <div className="company-header">
-              <div>
-                <h2 className="ticker">{report.company_info.ticker}</h2>
-                <span className="company-name">{report.company_info.name} • {report.company_info.sector}</span>
-              </div>
-              <div className="price-tag">
-                <span className="currency">{report.company_info.currency}</span>
-                <span className="price">{report.company_info.current_price?.toLocaleString() || '--'}</span>
-              </div>
-            </div>
-
-            <div className="decision-banner">
-              <div className="decision-wrapper">
-                {getDecisionIcon(report.decision.decision)}
-                <h1 style={{ color: getDecisionColor(report.decision.decision) }}>
-                  {report.decision.decision}
-                </h1>
-              </div>
-              <p className="reasoning">{report.decision.reasoning}</p>
-              <div className="trade-levels">
-                <div className="level">
-                  <label>Entry</label>
-                  <span>{report.decision.entry_price || '--'}</span>
-                </div>
-                <div className="level">
-                  <label>Target</label>
-                  <span style={{ color: 'var(--success)' }}>{report.decision.target_price || '--'}</span>
-                </div>
-                <div className="level">
-                  <label>Stop Loss</label>
-                  <span style={{ color: 'var(--danger)' }}>{report.decision.stop_loss || '--'}</span>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Grid Layout for Metrics */}
-          <div className="metrics-grid">
-
-            {/* Fundamental */}
-            <section className="glass-card metric-card">
-              <div className="card-header">
-                <BarChart3 size={20} color="var(--accent-primary)" />
-                <h3>Fundamentals</h3>
-              </div>
-              <div className="metric-score">Score: {report.fundamental.score.toFixed(1)}/10</div>
-              <div className="stats-list">
-                <div className="stat"><label>P/E Ratio</label><span>{report.fundamental.pe_ratio?.toFixed(2) || 'N/A'}</span></div>
-                <div className="stat"><label>ROE</label><span>{((report.fundamental.roe || 0) * 100).toFixed(2)}%</span></div>
-                <div className="stat"><label>Debt/Eq</label><span>{report.fundamental.debt_equity?.toFixed(2) || 'N/A'}</span></div>
-              </div>
-            </section>
-
-            {/* Technical */}
-            <section className="glass-card metric-card">
-              <div className="card-header">
-                <TrendingUp size={20} color="var(--accent-primary)" />
-                <h3>Technical</h3>
-              </div>
-              <div className="metric-score">Score: {report.technical.score.toFixed(1)}/10</div>
-              <div className="stats-list">
-                <div className="stat"><label>RSI</label><span>{report.technical.rsi?.toFixed(2)}</span></div>
-                <div className="stat"><label>Trend</label><span>{report.technical.trend}</span></div>
-                <div className="stat"><label>MACD</label><span>{report.technical.macd_signal}</span></div>
-              </div>
-            </section>
-
-            {/* News Sentiment */}
-            <section className="glass-card metric-card">
-              <div className="card-header">
-                <Newspaper size={20} color="var(--accent-primary)" />
-                <h3>News Sentiment</h3>
-              </div>
-              <div className="metric-score">Score: {report.news.sentiment_score.toFixed(1)}/10</div>
-              <p className="news-summary">{report.news.summary}</p>
-            </section>
-          </div>
-
-          {/* Complete Deep Dive Research (If available) */}
-          {report.research && (
-            <section className="glass-card research-section animate-fade-in" style={{ animationDelay: '0.4s' }}>
-              <div className="card-header">
-                <BrainCircuit size={20} color="var(--success)" />
-                <h3>Deep Dive Research (Moneycontrol)</h3>
-              </div>
-              <div className="markdown-content">
-                <p>{report.research.research_summary}</p>
-              </div>
-
-              <div className="developments-grid">
-                {report.research.key_developments?.length > 0 && (
-                  <div className="dev-column">
-                    <h4>Key Developments</h4>
-                    <ul>
-                      {report.research.key_developments.map((d, i) => <li key={i}>{d}</li>)}
-                    </ul>
-                  </div>
-                )}
-                {report.research.risks?.length > 0 && (
-                  <div className="dev-column">
-                    <h4>Identified Risks</h4>
-                    <ul className="risks-list">
-                      {report.research.risks.map((r, i) => <li key={i}>{r}</li>)}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            </section>
-          )}
-
-        </main>
-      )}
+      <Active />
     </div>
   );
 }
