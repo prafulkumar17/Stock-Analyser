@@ -124,6 +124,18 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         replace_existing=True,
     )
 
+    # Phase 4a job
+    from src.mf.job import mf_scan_job
+
+    sched.add_job(
+        mf_scan_job,
+        CronTrigger(day_of_week="fri", hour=16, minute=0, timezone=IST),
+        id="mf_scan",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+
     _seed_active_sectors_if_empty()
     sched.start()
     _scheduler = sched
