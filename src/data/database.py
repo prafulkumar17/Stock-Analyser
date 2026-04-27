@@ -5,7 +5,7 @@ Supports SQLite (default) and PostgreSQL (via DATABASE_URL env var).
 import os
 from datetime import datetime
 from sqlalchemy import (
-    create_engine, Column, Integer, String, Float, DateTime, Text,
+    create_engine, Column, Integer, String, Float, DateTime, Date, Text,
     Boolean, UniqueConstraint, ForeignKey,
 )
 from sqlalchemy.orm import declarative_base, sessionmaker
@@ -145,6 +145,15 @@ class BrainCall(Base):
     sharpe_at_pick = Column(Float, nullable=True)
     nav_history_window_days = Column(Integer, nullable=True)
 
+    # Phase 4b-i — option metadata
+    option_underlying = Column(String, nullable=True, index=True)
+    option_type = Column(String, nullable=True)
+    option_strike = Column(Float, nullable=True)
+    option_expiry = Column(Date, nullable=True, index=True)
+    option_lot_size = Column(Integer, nullable=True)
+    option_lots = Column(Integer, nullable=True)
+    straddle_id = Column(String, nullable=True, index=True)
+
     __table_args__ = (
         UniqueConstraint(
             "article_id", "ticker", "direction", "hour_bucket",
@@ -269,6 +278,15 @@ class PaperTrade(Base):
     mf_category = Column(String, nullable=True)
     sharpe_at_pick = Column(Float, nullable=True)
     nav_history_window_days = Column(Integer, nullable=True)
+
+    # Phase 4b-i — option metadata
+    option_underlying = Column(String, nullable=True, index=True)
+    option_type = Column(String, nullable=True)
+    option_strike = Column(Float, nullable=True)
+    option_expiry = Column(Date, nullable=True, index=True)
+    option_lot_size = Column(Integer, nullable=True)
+    option_lots = Column(Integer, nullable=True)
+    straddle_id = Column(String, nullable=True, index=True)
 
 
 class EmailLog(Base):
