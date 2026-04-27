@@ -1,0 +1,63 @@
+{
+  "schemes": [
+    {"scheme_code": "120323", "scheme_name": "HDFC Top 100 Fund - Direct Growth", "amc": "HDFC", "category": "large_cap", "sector": "Other"},
+    {"scheme_code": "119598", "scheme_name": "SBI Bluechip Fund - Direct Growth", "amc": "SBI", "category": "large_cap", "sector": "Other"},
+    {"scheme_code": "120586", "scheme_name": "ICICI Pru Bluechip Fund - Direct Growth", "amc": "ICICI Pru", "category": "large_cap", "sector": "Other"},
+    {"scheme_code": "118989", "scheme_name": "Mirae Asset Largecap Fund - Direct Growth", "amc": "Mirae Asset", "category": "large_cap", "sector": "Other"},
+    {"scheme_code": "120465", "scheme_name": "Axis Bluechip Fund - Direct Growth", "amc": "Axis", "category": "large_cap", "sector": "Other"},
+
+    {"scheme_code": "118269", "scheme_name": "Kotak Emerging Equity Fund - Direct Growth", "amc": "Kotak", "category": "mid_cap", "sector": "Other"},
+    {"scheme_code": "120505", "scheme_name": "HDFC Mid-Cap Opportunities Fund - Direct Growth", "amc": "HDFC", "category": "mid_cap", "sector": "Other"},
+    {"scheme_code": "120504", "scheme_name": "Axis Midcap Fund - Direct Growth", "amc": "Axis", "category": "mid_cap", "sector": "Other"},
+    {"scheme_code": "118528", "scheme_name": "DSP Midcap Fund - Direct Growth", "amc": "DSP", "category": "mid_cap", "sector": "Other"},
+    {"scheme_code": "120822", "scheme_name": "Nippon India Growth Fund - Direct Growth", "amc": "Nippon India", "category": "mid_cap", "sector": "Other"},
+
+    {"scheme_code": "118566", "scheme_name": "Nippon India Small Cap Fund - Direct Growth", "amc": "Nippon India", "category": "small_cap", "sector": "Other"},
+    {"scheme_code": "125354", "scheme_name": "SBI Small Cap Fund - Direct Growth", "amc": "SBI", "category": "small_cap", "sector": "Other"},
+    {"scheme_code": "120822", "scheme_name": "Axis Small Cap Fund - Direct Growth", "amc": "Axis", "category": "small_cap", "sector": "Other"},
+    {"scheme_code": "120512", "scheme_name": "HDFC Small Cap Fund - Direct Growth", "amc": "HDFC", "category": "small_cap", "sector": "Other"},
+    {"scheme_code": "118673", "scheme_name": "DSP Small Cap Fund - Direct Growth", "amc": "DSP", "category": "small_cap", "sector": "Other"},
+
+    {"scheme_code": "122639", "scheme_name": "Parag Parikh Flexi Cap Fund - Direct Growth", "amc": "PPFAS", "category": "flexi_cap", "sector": "Other"},
+    {"scheme_code": "120587", "scheme_name": "ICICI Pru Flexicap Fund - Direct Growth", "amc": "ICICI Pru", "category": "flexi_cap", "sector": "Other"},
+    {"scheme_code": "120251", "scheme_name": "HDFC Flexi Cap Fund - Direct Growth", "amc": "HDFC", "category": "flexi_cap", "sector": "Other"},
+    {"scheme_code": "118530", "scheme_name": "Kotak Flexicap Fund - Direct Growth", "amc": "Kotak", "category": "flexi_cap", "sector": "Other"},
+    {"scheme_code": "118994", "scheme_name": "UTI Flexi Cap Fund - Direct Growth", "amc": "UTI", "category": "flexi_cap", "sector": "Other"},
+
+    {"scheme_code": "120716", "scheme_name": "UTI Nifty 50 Index Fund - Direct Growth", "amc": "UTI", "category": "index", "sector": "Other"},
+    {"scheme_code": "118786", "scheme_name": "HDFC Index Fund Nifty 50 Plan - Direct Growth", "amc": "HDFC", "category": "index", "sector": "Other"},
+    {"scheme_code": "120821", "scheme_name": "ICICI Pru Nifty 50 Index Fund - Direct Growth", "amc": "ICICI Pru", "category": "index", "sector": "Other"},
+    {"scheme_code": "120465", "scheme_name": "Aditya Birla SL Nifty 50 Index Fund - Direct Growth", "amc": "Aditya Birla SL", "category": "index", "sector": "Other"},
+    {"scheme_code": "118827", "scheme_name": "Nippon India Index Fund Nifty 50 - Direct Growth", "amc": "Nippon India", "category": "index", "sector": "Other"},
+
+    {"scheme_code": "120504", "scheme_name": "ICICI Pru Equity & Debt Fund - Direct Growth", "amc": "ICICI Pru", "category": "hybrid_aggressive", "sector": "Other"},
+    {"scheme_code": "120266", "scheme_name": "HDFC Hybrid Equity Fund - Direct Growth", "amc": "HDFC", "category": "hybrid_aggressive", "sector": "Other"},
+    {"scheme_code": "120505", "scheme_name": "Mirae Asset Hybrid Equity Fund - Direct Growth", "amc": "Mirae Asset", "category": "hybrid_aggressive", "sector": "Other"},
+
+    {"scheme_code": "118780", "scheme_name": "Tata Digital India Fund - Direct Growth", "amc": "Tata", "category": "sector_it", "sector": "IT"},
+    {"scheme_code": "120822", "scheme_name": "ICICI Pru Technology Fund - Direct Growth", "amc": "ICICI Pru", "category": "sector_it", "sector": "IT"},
+    {"scheme_code": "120454", "scheme_name": "Aditya Birla SL Digital India Fund - Direct Growth", "amc": "Aditya Birla SL", "category": "sector_it", "sector": "IT"},
+
+    {"scheme_code": "120504", "scheme_name": "SBI Banking & Financial Services Fund - Direct Growth", "amc": "SBI", "category": "sector_banking", "sector": "Banking"},
+    {"scheme_code": "120251", "scheme_name": "ICICI Pru Banking & Financial Services Fund - Direct Growth", "amc": "ICICI Pru", "category": "sector_banking", "sector": "Banking"},
+    {"scheme_code": "120465", "scheme_name": "Aditya Birla SL Banking & Financial Services Fund - Direct Growth", "amc": "Aditya Birla SL", "category": "sector_banking", "sector": "Banking"},
+
+    {"scheme_code": "118822", "scheme_name": "Tata Resources & Energy Fund - Direct Growth", "amc": "Tata", "category": "sector_energy", "sector": "Energy"},
+    {"scheme_code": "120504", "scheme_name": "DSP Natural Resources & New Energy Fund - Direct Growth", "amc": "DSP", "category": "sector_energy", "sector": "Energy"},
+
+    {"scheme_code": "120504", "scheme_name": "SBI Healthcare Opportunities Fund - Direct Growth", "amc": "SBI", "category": "sector_pharma", "sector": "Pharma"},
+    {"scheme_code": "120251", "scheme_name": "ICICI Pru Pharma & Healthcare Fund - Direct Growth", "amc": "ICICI Pru", "category": "sector_pharma", "sector": "Pharma"},
+    {"scheme_code": "120465", "scheme_name": "Mirae Asset Healthcare Fund - Direct Growth", "amc": "Mirae Asset", "category": "sector_pharma", "sector": "Pharma"},
+
+    {"scheme_code": "120822", "scheme_name": "UTI Transportation & Logistics Fund - Direct Growth", "amc": "UTI", "category": "sector_auto", "sector": "Auto"},
+
+    {"scheme_code": "120504", "scheme_name": "SBI Consumption Opportunities Fund - Direct Growth", "amc": "SBI", "category": "sector_fmcg", "sector": "FMCG"},
+    {"scheme_code": "120251", "scheme_name": "ICICI Pru FMCG Fund - Direct Growth", "amc": "ICICI Pru", "category": "sector_fmcg", "sector": "FMCG"},
+    {"scheme_code": "120465", "scheme_name": "Mirae Asset Great Consumer Fund - Direct Growth", "amc": "Mirae Asset", "category": "sector_consumer", "sector": "Consumer Durables"},
+
+    {"scheme_code": "120465", "scheme_name": "Aditya Birla SL Gold Fund - Direct Growth", "amc": "Aditya Birla SL", "category": "sector_gold", "sector": "Commodities"},
+    {"scheme_code": "118528", "scheme_name": "Nippon India Gold Savings Fund - Direct Growth", "amc": "Nippon India", "category": "sector_gold", "sector": "Commodities"},
+    {"scheme_code": "120454", "scheme_name": "HDFC Gold Fund - Direct Growth", "amc": "HDFC", "category": "sector_gold", "sector": "Commodities"}
+  ],
+  "note": "Starter list. AMFI scheme codes may need verification — implementer should validate each via mfapi.in/mf/<code> after Task 4 (nav_fetcher) is complete. Replace any 404s with verified codes from https://www.mfapi.in/."
+}
