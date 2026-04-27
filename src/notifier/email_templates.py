@@ -198,7 +198,12 @@ def render_daily_digest_email(
     n_closed = len(closed_trades)
     equity_calls = [c for c in calls if (c.asset_class or "equity") == "equity"]
     mf_calls = [c for c in calls if c.asset_class == "mf"]
+    option_calls = [c for c in calls if c.asset_class == "option"]
     n_mf = len(mf_calls)
+    n_options = len(option_calls)
+    n_options_translation = sum(1 for c in option_calls
+                                if c.generated_by == "option_translation")
+    n_options_proactive = n_options - n_options_translation
 
     subject = (
         f"[BRAIN] Daily digest · {digest_date.isoformat()} · "
@@ -244,12 +249,54 @@ def render_daily_digest_email(
       </table>
 """
 
+    # Phase 4b-i — Options Today section
+    options_today_html = ""
+    if option_calls:
+        rows = ""
+        for c in option_calls:
+            source_label = ("translation" if c.generated_by == "option_translation"
+                            else "proactive")
+            sector_or_straddle = (c.sector or "—") if source_label == "translation" \
+                else f"straddle {c.straddle_id[:6] if c.straddle_id else '—'}"
+            rows += (
+                f"<tr><td style='padding: 4px 8px;'>{c.option_underlying}</td>"
+                f"<td style='padding: 4px 8px;'>{int(c.option_strike or 0)}</td>"
+                f"<td style='padding: 4px 8px;'>{c.option_type}</td>"
+                f"<td style='padding: 4px 8px;'>{c.option_expiry.isoformat() if c.option_expiry else ''}</td>"
+                f"<td style='padding: 4px 8px;'>{c.entry_price or ''}</td>"
+                f"<td style='padding: 4px 8px;'>{c.option_lots} × {c.option_lot_size}</td>"
+                f"<td style='padding: 4px 8px; color: #6b7280;'>"
+                f"{source_label} ({sector_or_straddle})</td></tr>"
+            )
+        options_today_html = f"""
+      <h3>Options Today</h3>
+      <table style="border-collapse: collapse; margin-bottom: 16px; font-size: 13px;">
+        <tr style="background: #f3f4f6;">
+          <th style="padding: 4px 8px;">Underlying</th>
+          <th style="padding: 4px 8px;">Strike</th>
+          <th style="padding: 4px 8px;">Type</th>
+          <th style="padding: 4px 8px;">Expiry</th>
+          <th style="padding: 4px 8px;">Premium</th>
+          <th style="padding: 4px 8px;">Lots</th>
+          <th style="padding: 4px 8px;">Source</th>
+        </tr>
+        {rows}
+      </table>
+"""
+
     # Closed trades summary
     closed_rows_html = ""
     for t in closed_trades:
         pnl_color = COLOR_BUY if (t.realized_pnl_inr or 0) >= 0 else COLOR_SELL
-        asset_label = "mf" if (t.asset_class or "equity") == "mf" else "stock"
-        ticker_display = (t.mf_scheme_name or t.ticker) if asset_label == "mf" else t.ticker
+        if (t.asset_class or "equity") == "option":
+            asset_label = "option"
+            ticker_display = t.ticker  # synthetic option ID
+        elif (t.asset_class or "equity") == "mf":
+            asset_label = "mf"
+            ticker_display = t.mf_scheme_name or t.ticker
+        else:
+            asset_label = "stock"
+            ticker_display = t.ticker
         closed_rows_html += (
             f"<tr><td style='padding: 4px 8px;'>{escape(asset_label)}</td>"
             f"<td style='padding: 4px 8px;'>{escape(ticker_display)}</td>"
@@ -284,9 +331,12 @@ def render_daily_digest_email(
               <b>{unrealized_pnl_total:+,.0f} ₹</b></td></tr>
         <tr><td style="padding: 4px 16px 4px 0;">Portfolio equity:</td>
             <td><b>{portfolio_equity:,.0f} ₹</b></td></tr>
+        <tr><td style="padding: 4px 16px 4px 0;">Options opened today:</td>
+            <td><b>{n_options}</b> ({n_options_translation} translation · {n_options_proactive} proactive)</td></tr>
       </table>
 
       {mf_picks_html}
+      {options_today_html}
       <h3>Calls by cell (today)</h3>
       <table style="border-collapse: collapse; margin-bottom: 16px;">
         <tr><th></th><th style="padding: 4px 8px;">Confirmed</th>
