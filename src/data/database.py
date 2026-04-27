@@ -137,6 +137,14 @@ class BrainCall(Base):
     timestamp = Column(DateTime, default=datetime.utcnow)
     hour_bucket = Column(Integer, nullable=False)
 
+    # Phase 4a — asset class + MF metadata
+    asset_class = Column(String, default="equity", index=True)
+    mf_scheme_code = Column(String, nullable=True)
+    mf_scheme_name = Column(String, nullable=True)
+    mf_category = Column(String, nullable=True)
+    sharpe_at_pick = Column(Float, nullable=True)
+    nav_history_window_days = Column(Integer, nullable=True)
+
     __table_args__ = (
         UniqueConstraint(
             "article_id", "ticker", "direction", "hour_bucket",
@@ -253,6 +261,14 @@ class PaperTrade(Base):
     unrealized_pnl_inr = Column(Float, nullable=True)
     last_marked_at = Column(DateTime, nullable=True)
     current_price = Column(Float, nullable=True)
+
+    # Phase 4a — asset class + MF metadata
+    asset_class = Column(String, default="equity", index=True)
+    mf_scheme_code = Column(String, nullable=True)
+    mf_scheme_name = Column(String, nullable=True)
+    mf_category = Column(String, nullable=True)
+    sharpe_at_pick = Column(Float, nullable=True)
+    nav_history_window_days = Column(Integer, nullable=True)
 
 
 class EmailLog(Base):
