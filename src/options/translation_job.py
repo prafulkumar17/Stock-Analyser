@@ -7,7 +7,7 @@ the rules in spec. Cooldown prevents duplicate (underlying, strike, expiry, CE/P
 """
 import logging
 import time
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from typing import Optional
 from uuid import uuid4
 
@@ -57,9 +57,20 @@ def _lot_size_for(underlying: str) -> int:
     return 50 if underlying == "NIFTY" else 15
 
 
+def _last_success_timestamp(db) -> Optional[datetime]:
+    """When did this job last finish successfully? None if never."""
+    last = (db.query(SchedulerJobRun)
+              .filter_by(job_name="option_translation", status="success")
+              .order_by(SchedulerJobRun.finished_at.desc())
+              .first())
+    return last.finished_at if last and last.finished_at else None
+
+
 def option_translation_job():
     """Translate high-conviction equity BrainCalls into index option positions."""
     db = SessionLocal()
+    # Get the last-success timestamp BEFORE creating this run's record
+    since = _last_success_timestamp(db) or (datetime.utcnow() - timedelta(hours=1))
     run = SchedulerJobRun(job_name="option_translation")
     db.add(run); db.commit()
 
@@ -70,9 +81,11 @@ def option_translation_job():
     skipped_already_translated = 0
     skipped_unsupported_sector = 0
     try:
-        # Find high-conviction equity calls without an existing translation
+        # Only consider equity calls that arrived since our last successful run.
+        # First-run fallback: 1 hour of history.
         candidates = (db.query(BrainCall)
-                        .filter(BrainCall.asset_class == "equity")
+                        .filter(BrainCall.asset_class == "equity",
+                                BrainCall.timestamp >= since)
                         .all())
         today = date.today()
 
@@ -146,13 +159,18 @@ def option_translation_job():
                     option_lots=1,
                     straddle_id=None,
                 )
-                db.add(option_call); db.commit()
-
-                open_option_trade(
-                    db, option_call,
-                    premium=premium, lot_size=lot_size, lots=1, straddle_id=None,
-                )
-                emitted += 1
+                db.add(option_call)
+                try:
+                    # open_option_trade calls db.commit() internally, which will
+                    # atomically commit BOTH the BrainCall add and the PaperTrade insert.
+                    open_option_trade(
+                        db, option_call,
+                        premium=premium, lot_size=lot_size, lots=1, straddle_id=None,
+                    )
+                    emitted += 1
+                except Exception:
+                    db.rollback()
+                    raise   # re-raised; outer per-call try/except logs and continues
             except Exception as e:
                 logger.exception(f"translation failed for {call.call_id}: {e}")
 

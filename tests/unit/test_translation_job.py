@@ -182,3 +182,40 @@ def test_translation_skips_when_premium_unavailable(
 
     assert in_memory_db.query(BrainCall).filter_by(
         asset_class="option").count() == 0
+
+
+def test_translation_only_processes_calls_since_last_success(in_memory_db, monkeypatch):
+    """Equity call from before the last successful run is NOT re-translated."""
+    # Seed a "successful" prior run from 30 minutes ago
+    prior_run = SchedulerJobRun(
+        job_name="option_translation",
+        status="success",
+        finished_at=datetime.utcnow() - timedelta(minutes=30),
+    )
+    in_memory_db.add(prior_run); in_memory_db.commit()
+
+    # Seed an old equity call from 1 hour ago (BEFORE prior run)
+    old_call = BrainCall(
+        call_id="c-old", article_id="a-old", ticker="TCS.NS", direction="BUY",
+        entry_price="x", entry_window="x", time_horizon_days=5, reasoning="r",
+        tier_depth=1, tier_conflict="Confirmed", conviction=0.85,
+        ripple_chain_json="[]", source_news_json="[]", per_asset_snapshot_json="{}",
+        thesis_id=str(uuid4()), emit_market_state="open", data_freshness="fresh",
+        sector="IT", generated_by="news_event", hour_bucket=12345,
+        timestamp=datetime.utcnow() - timedelta(hours=1),
+    )
+    in_memory_db.add(old_call); in_memory_db.commit()
+
+    monkeypatch.setattr("src.options.translation_job.SessionLocal",
+                        lambda: in_memory_db)
+    monkeypatch.setattr("src.options.translation_job.get_underlying_spot",
+                        lambda u: 23000.0)
+    monkeypatch.setattr("src.options.translation_job.pick_expiry",
+                        lambda u, h, today: date(2026, 5, 8))
+    monkeypatch.setattr("src.options.translation_job.get_option_premium",
+                        lambda u, s, e, t: 145.30)
+
+    option_translation_job()
+
+    # The old call (timestamp before prior_run.finished_at) is skipped
+    assert in_memory_db.query(BrainCall).filter_by(asset_class="option").count() == 0
