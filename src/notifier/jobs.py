@@ -18,6 +18,7 @@ from src.notifier.email_templates import (
 )
 from src.notifier.ledger import PaperTradeLedger
 from src.notifier.ledger_writer import write_ledger_workbook
+from src.mf.nav_fetcher import get_nav
 from src.notifier.price_fetcher import get_close_price
 
 
@@ -146,7 +147,10 @@ def mark_to_market_job():
 
         for trade in open_trades:
             try:
-                price = get_close_price(trade.ticker)
+                if trade.asset_class == "mf":
+                    price = get_nav(trade.mf_scheme_code)
+                else:
+                    price = get_close_price(trade.ticker)
                 if price is None or price <= 0:
                     logger.warning(f"no price for {trade.ticker}; skipping")
                     skipped += 1
