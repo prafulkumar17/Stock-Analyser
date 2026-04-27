@@ -53,6 +53,15 @@ MF_HEADERS = [
     "status", "days_held", "pnl_pct", "pnl_inr", "exit_nav",
 ]
 
+OPTION_HEADERS = [
+    "trade_id", "straddle_id", "underlying", "strike", "expiry", "option_type",
+    "direction", "source", "sector",
+    "picked_at", "entry_premium", "current_premium",
+    "lot_size", "lots", "notional_inr",
+    "status", "days_to_expiry", "days_held",
+    "pnl_pct", "pnl_inr", "exit_premium", "exit_reason",
+]
+
 GREEN_FILL = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
 RED_FILL = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
 BOLD = Font(bold=True)
@@ -69,7 +78,8 @@ def write_ledger_workbook(db: Session, path: str) -> None:
     _write_closed_sheet(wb, db)
     _write_per_cell_sheet(wb, db)
     _write_equity_sheet(wb, db)
-    _write_mf_sheet(wb, db)              # NEW
+    _write_mf_sheet(wb, db)
+    _write_options_sheet(wb, db)         # NEW
 
     tmp = path + ".tmp"
     wb.save(tmp)
@@ -301,6 +311,59 @@ def _write_mf_sheet(wb: Workbook, db: Session) -> None:
             t.mf_category, t.sector, t.opened_at, t.sharpe_at_pick,
             t.entry_price, t.current_price, t.quantity,
             t.status, days_held, pnl_pct, pnl_inr, t.exit_price,
+        ]
+        for col, v in enumerate(values, 1):
+            ws.cell(row=i, column=col, value=v)
+
+
+def _write_options_sheet(wb: Workbook, db: Session) -> None:
+    ws = wb.create_sheet("Options")
+    for col, h in enumerate(OPTION_HEADERS, 1):
+        ws.cell(row=1, column=col, value=h).font = BOLD
+
+    rows = (db.query(PaperTrade)
+              .filter(PaperTrade.asset_class == "option")
+              .order_by(desc(PaperTrade.opened_at))
+              .all())
+
+    today_d = date.today()
+    now = datetime.utcnow()
+    for i, t in enumerate(rows, 2):
+        days_to_expiry = (t.option_expiry - today_d).days if t.option_expiry else None
+        days_held = (now - t.opened_at).days if t.opened_at else 0
+        if t.status != "open":
+            pnl_inr = t.realized_pnl_inr
+            pnl_pct = t.realized_pnl_pct
+        else:
+            pnl_inr = t.unrealized_pnl_inr
+            pnl_pct = ((t.unrealized_pnl_inr or 0.0) / t.notional_inr
+                       if t.notional_inr else 0.0)
+        source = ("translation" if t.generated_by == "option_translation"
+                  else "proactive" if t.generated_by == "option_proactive"
+                  else t.generated_by or "")
+        values = [
+            t.trade_id[:8],
+            (t.straddle_id[:8] if t.straddle_id else None),
+            t.option_underlying,
+            t.option_strike,
+            t.option_expiry,
+            t.option_type,
+            t.direction,
+            source,
+            t.sector,
+            t.opened_at,
+            t.entry_price,         # entry_premium reuses entry_price column
+            t.current_price,       # current_premium
+            t.option_lot_size,
+            t.option_lots,
+            t.notional_inr,
+            t.status,
+            days_to_expiry,
+            days_held,
+            pnl_pct,
+            pnl_inr,
+            t.exit_price,
+            t.exit_reason,
         ]
         for col, v in enumerate(values, 1):
             ws.cell(row=i, column=col, value=v)

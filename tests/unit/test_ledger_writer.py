@@ -52,7 +52,7 @@ def _closed_trade(db, trade_id, call_id, pnl=200.0, reason="closed_target"):
     return t
 
 
-def test_writer_creates_4_sheets(in_memory_db, tmp_path):
+def test_writer_creates_6_sheets(in_memory_db, tmp_path):
     _seed_brain_call(in_memory_db, "c1")
     _open_trade(in_memory_db, "t1", "c1")
 
@@ -62,7 +62,7 @@ def test_writer_creates_4_sheets(in_memory_db, tmp_path):
     wb = load_workbook(out)
     assert wb.sheetnames == [
         "Open Positions", "Closed Positions", "Per-Cell Summary",
-        "Daily Equity Curve", "MF Picks",
+        "Daily Equity Curve", "MF Picks", "Options",
     ]
 
 
