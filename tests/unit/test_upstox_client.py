@@ -1,7 +1,5 @@
 """Tests for the Upstox broker REST client."""
-import os
 from datetime import date
-from unittest.mock import patch
 
 import httpx
 import pytest
@@ -89,3 +87,41 @@ def test_get_chain_for_expiry_returns_none_when_token_missing(monkeypatch, caplo
         result = get_chain_for_expiry("NSE_INDEX|Nifty 50", date(2026, 4, 30))
     assert result is None
     assert any("no access token" in r.message for r in caplog.records)
+
+
+def test_get_spot_happy_path():
+    from src.broker.upstox_client import get_spot
+    # Upstox uses ':' as separator in response keys, '|' in request
+    fixture = {
+        "status": "success",
+        "data": {
+            "NSE_INDEX:Nifty 50": {"last_price": 24523.75, "instrument_token": "..."}
+        },
+    }
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/market-quote/ltp").mock(
+            return_value=httpx.Response(200, json=fixture)
+        )
+        spot = get_spot("NSE_INDEX|Nifty 50")
+    assert spot == 24523.75
+
+
+def test_get_spot_returns_none_on_failure():
+    from src.broker.upstox_client import get_spot
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/market-quote/ltp").mock(
+            return_value=httpx.Response(401)
+        )
+        spot = get_spot("NSE_INDEX|Nifty 50")
+    assert spot is None
+
+
+def test_get_spot_returns_none_when_data_missing():
+    from src.broker.upstox_client import get_spot
+    fixture = {"status": "success", "data": {}}
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/market-quote/ltp").mock(
+            return_value=httpx.Response(200, json=fixture)
+        )
+        spot = get_spot("NSE_INDEX|Nifty 50")
+    assert spot is None
