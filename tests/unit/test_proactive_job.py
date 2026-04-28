@@ -139,3 +139,43 @@ def test_proactive_skips_underlying_when_no_spot(in_memory_db, monkeypatch):
     assert len(trades) == 2
     underlyings = {t.option_underlying for t in trades}
     assert underlyings == {"NIFTY"}
+
+
+def test_proactive_skips_when_option_cap_exceeded(in_memory_db, monkeypatch):
+    """When option exposure is at cap, no new straddle legs open."""
+    from src.options import proactive_job
+    from src.ledger.allocation_guard import CAPS
+    from src.data.database import BrainCall, PaperTrade, SchedulerJobRun
+    from datetime import date
+    from uuid import uuid4
+
+    # Pre-fill option exposure to exact cap
+    in_memory_db.add(PaperTrade(
+        trade_id=uuid4().hex, call_id=uuid4().hex, ticker="PRE-OPT",
+        direction="BUY", notional_inr=CAPS["option"], entry_price=100.0,
+        quantity=CAPS["option"] / 100.0, status="open", asset_class="option",
+        option_underlying="NIFTY", option_strike=24500.0,
+        option_expiry=date(2026, 4, 30), option_type="CE",
+    ))
+    in_memory_db.commit()
+
+    monkeypatch.setattr(proactive_job, "SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.options.proactive_job.get_underlying_spot",
+                        lambda u: 24500.0 if u == "NIFTY" else 52000.0)
+    monkeypatch.setattr("src.options.proactive_job._monthly_expiry",
+                        lambda u, today: date(2026, 5, 28))
+    monkeypatch.setattr("src.options.proactive_job.get_option_premium",
+                        lambda u, s, e, t: 50.0)
+
+    proactive_job.option_proactive_job()
+
+    # No new option BrainCalls (still just the pre-fill PaperTrade, no proactive calls)
+    proactive_calls = in_memory_db.query(BrainCall).filter_by(
+        generated_by="option_proactive").all()
+    assert len(proactive_calls) == 0
+
+    last_run = (in_memory_db.query(SchedulerJobRun)
+                .filter_by(job_name="option_proactive")
+                .order_by(SchedulerJobRun.started_at.desc()).first())
+    # Per-leg `0 legs` summary should appear for both underlyings
+    assert "0 legs" in (last_run.summary or "")

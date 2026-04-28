@@ -19,6 +19,7 @@ from src.options.chain_fetcher import (
 )
 from src.options.strike_picker import pick_atm_strike
 from src.options.ledger_helpers import open_option_trade
+from src.ledger.allocation_guard import can_open
 
 
 logger = logging.getLogger(__name__)
@@ -132,6 +133,15 @@ def option_proactive_job():
                         continue
                     premium = get_option_premium(underlying, strike, expiry, option_type)
                     if premium is None or premium <= 0:
+                        continue
+                    # Allocation guard — per-leg notional = premium * lot_size * lots(=1)
+                    lot_size = _lot_size_for(underlying)
+                    if not can_open(db, asset_class="option",
+                                    notional=premium * lot_size):
+                        logger.info(
+                            "[option_proactive] cap exceeded for %s leg %s; skipping",
+                            underlying, option_type,
+                        )
                         continue
                     _emit_leg(db, underlying=underlying, strike=strike,
                               expiry=expiry, option_type=option_type,
