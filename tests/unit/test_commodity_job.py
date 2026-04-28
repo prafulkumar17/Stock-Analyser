@@ -349,3 +349,85 @@ def test_commodity_emit_skips_when_option_cap_exceeded(in_memory_db, monkeypatch
     assert "1 cap_exceeded" in (last_run.summary or ""), (
         f"expected cap_exceeded counter == 1, got summary: {last_run.summary!r}"
     )
+
+
+def test_commodity_proactive_skips_when_option_cap_exceeded(in_memory_db, monkeypatch):
+    """Proactive straddle skips legs that would breach the option cap."""
+    from src.options import commodity_job
+    from src.ledger.allocation_guard import CAPS
+    from datetime import date
+
+    # Pre-fill option exposure to exact cap, at a DIFFERENT strike so cooldown doesn't match
+    in_memory_db.add(PaperTrade(
+        trade_id=uuid4().hex, call_id=uuid4().hex, ticker="PRE-OPT",
+        direction="BUY", notional_inr=CAPS["option"], entry_price=100.0,
+        quantity=CAPS["option"] / 100.0, status="open", asset_class="option",
+        option_underlying="MCX_GOLDM", option_strike=60000.0,
+        option_expiry=date(2026, 5, 5), option_type="CE",
+    ))
+    in_memory_db.commit()
+
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
+         patch("src.options.commodity_job.get_underlying_spot",
+               side_effect=lambda u: 65043.0 if u == "MCX_GOLDM" else 6543.0), \
+         patch("src.options.commodity_job._monthly_expiry",
+               side_effect=lambda u, today: date(2026, 5, 5) if u == "MCX_GOLDM"
+                                            else date(2026, 5, 19)), \
+         patch("src.options.commodity_job.get_option_premium",
+               side_effect=lambda u, s, e, t: 120.0 if u == "MCX_GOLDM" else 80.0):
+        commodity_job.commodity_proactive_job()
+
+    # No new proactive option BrainCalls
+    proactive_calls = in_memory_db.query(BrainCall).filter_by(
+        generated_by="commodity_proactive").all()
+    assert len(proactive_calls) == 0
+
+    last_run = (in_memory_db.query(SchedulerJobRun)
+                .filter_by(job_name="commodity_proactive")
+                .order_by(SchedulerJobRun.started_at.desc()).first())
+    # Both underlyings should report 0 legs because cap blocked them
+    assert "0 legs" in (last_run.summary or "")
+
+
+def test_commodity_proactive_half_straddle_when_only_first_leg_fits(in_memory_db, monkeypatch):
+    """First leg fits under cap, second leg breaches — exactly 1 leg should open per commodity."""
+    from src.options import commodity_job
+    from src.ledger.allocation_guard import CAPS
+    from datetime import date
+
+    # Pre-fill exposure so EXACTLY ONE Goldm leg fits (premium=120, lot=100 → notional=12000)
+    # Cap = 200,000. Pre-fill with 200,000 - 12,000 = 188,000. First leg fits (188K + 12K = 200K).
+    # Second leg would push to 212K, breaching cap.
+    in_memory_db.add(PaperTrade(
+        trade_id=uuid4().hex, call_id=uuid4().hex, ticker="PRE-OPT",
+        direction="BUY", notional_inr=CAPS["option"] - 12000, entry_price=100.0,
+        quantity=(CAPS["option"] - 12000) / 100.0, status="open", asset_class="option",
+        option_underlying="MCX_GOLDM", option_strike=60000.0,  # different strike → cooldown ok
+        option_expiry=date(2026, 5, 5), option_type="CE",
+    ))
+    in_memory_db.commit()
+
+    # Use only Goldm so we don't have to model cross-commodity capacity
+    monkeypatch.setattr(commodity_job, "COMMODITY_SPECS",
+                        {"MCX_GOLD": commodity_job.COMMODITY_SPECS["MCX_GOLD"]})
+
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
+         patch("src.options.commodity_job.get_underlying_spot", return_value=65043.0), \
+         patch("src.options.commodity_job._monthly_expiry",
+               return_value=date(2026, 5, 5)), \
+         patch("src.options.commodity_job.get_option_premium", return_value=120.0):
+        commodity_job.commodity_proactive_job()
+
+    # Exactly 1 proactive leg opens (the first iteration); the second is cap-blocked
+    proactive_calls = in_memory_db.query(BrainCall).filter_by(
+        generated_by="commodity_proactive").all()
+    assert len(proactive_calls) == 1, (
+        f"expected exactly 1 leg (half-straddle), got {len(proactive_calls)} "
+        f"with types {[c.option_type for c in proactive_calls]}"
+    )
+
+    last_run = (in_memory_db.query(SchedulerJobRun)
+                .filter_by(job_name="commodity_proactive")
+                .order_by(SchedulerJobRun.started_at.desc()).first())
+    # Summary should report 1 leg for Goldm (the first iteration that fit)
+    assert "1 legs" in (last_run.summary or "")

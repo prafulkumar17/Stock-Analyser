@@ -303,6 +303,14 @@ def commodity_proactive_job():
                     premium = get_option_premium(underlying, strike, expiry, option_type)
                     if premium is None or premium <= 0:
                         continue
+                    # Allocation guard — per-leg notional = premium * lot_size * lots(=1)
+                    if not can_open(db, asset_class="option",
+                                    notional=premium * lot_size):
+                        logger.info(
+                            "[commodity_proactive] cap exceeded for %s leg %s; skipping",
+                            underlying, option_type,
+                        )
+                        continue
                     _emit_proactive_leg(
                         db, source_ticker=source_ticker, underlying=underlying,
                         strike=strike, expiry=expiry, option_type=option_type,

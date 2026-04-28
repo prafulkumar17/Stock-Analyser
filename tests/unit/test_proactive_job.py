@@ -179,3 +179,48 @@ def test_proactive_skips_when_option_cap_exceeded(in_memory_db, monkeypatch):
                 .order_by(SchedulerJobRun.started_at.desc()).first())
     # Per-leg `0 legs` summary should appear for both underlyings
     assert "0 legs" in (last_run.summary or "")
+
+
+def test_proactive_half_straddle_when_only_first_leg_fits(in_memory_db, monkeypatch):
+    """First leg fits under cap, second leg breaches — exactly 1 leg opens for NIFTY."""
+    from src.options import proactive_job
+    from src.ledger.allocation_guard import CAPS
+    from src.data.database import BrainCall, PaperTrade, SchedulerJobRun
+    from datetime import date
+    from uuid import uuid4
+
+    # NIFTY: premium=50, lot_size=50 → notional=2500 per leg
+    # Pre-fill 200,000 - 2,500 = 197,500. First leg fits (200K), second breaches (202.5K).
+    in_memory_db.add(PaperTrade(
+        trade_id=uuid4().hex, call_id=uuid4().hex, ticker="PRE-OPT",
+        direction="BUY", notional_inr=CAPS["option"] - 2500, entry_price=100.0,
+        quantity=(CAPS["option"] - 2500) / 100.0, status="open", asset_class="option",
+        option_underlying="NIFTY", option_strike=20000.0,  # different strike → cooldown ok
+        option_expiry=date(2026, 4, 30), option_type="CE",
+    ))
+    in_memory_db.commit()
+
+    # Patch get_underlying_spot to return None for BANKNIFTY so it skips,
+    # isolating the test to NIFTY only.
+    monkeypatch.setattr(proactive_job, "SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.options.proactive_job.get_underlying_spot",
+                        lambda u: 24500.0 if u == "NIFTY" else None)
+    monkeypatch.setattr("src.options.proactive_job._monthly_expiry",
+                        lambda u, today: date(2026, 4, 30))
+    monkeypatch.setattr("src.options.proactive_job.get_option_premium",
+                        lambda u, s, e, t: 50.0)
+
+    proactive_job.option_proactive_job()
+
+    proactive_calls = in_memory_db.query(BrainCall).filter_by(
+        generated_by="option_proactive").all()
+    assert len(proactive_calls) == 1, (
+        f"expected exactly 1 leg (half-straddle), got {len(proactive_calls)} "
+        f"with types {[c.option_type for c in proactive_calls]}"
+    )
+
+    last_run = (in_memory_db.query(SchedulerJobRun)
+                .filter_by(job_name="option_proactive")
+                .order_by(SchedulerJobRun.started_at.desc()).first())
+    # Summary should report 1 leg for NIFTY
+    assert "1 legs" in (last_run.summary or "")
