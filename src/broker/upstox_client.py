@@ -103,3 +103,44 @@ def get_spot(instrument_key: str) -> Optional[float]:
     except Exception as e:
         logger.warning("[upstox_client] /v2/market-quote/ltp failed: %s", e)
         return None
+
+
+def get_expiries(instrument_key: str) -> list[date]:
+    """
+    GET /v2/option/contract?instrument_key=...
+    Returns sorted unique expiry dates. Empty list on any failure.
+
+    The endpoint returns one row per (expiry, strike, CE|PE) so we dedupe.
+    Rows with unparseable expiry strings are silently skipped.
+    """
+    headers = _headers()
+    if headers is None:
+        return []
+    try:
+        resp = httpx.get(
+            f"{_base_url()}/v2/option/contract",
+            params={"instrument_key": instrument_key},
+            headers=headers,
+            timeout=15.0,
+        )
+        if resp.status_code == 401:
+            logger.error("[upstox_client] AUTH FAILED — run upstox_login")
+            return []
+        if resp.status_code != 200:
+            logger.warning(
+                "[upstox_client] /v2/option/contract status=%s body=%s",
+                resp.status_code, resp.text[:200],
+            )
+            return []
+        rows = resp.json().get("data", []) or []
+        seen: set[date] = set()
+        for row in rows:
+            s = row.get("expiry", "")
+            try:
+                seen.add(datetime.strptime(s, "%Y-%m-%d").date())
+            except (ValueError, TypeError):
+                continue
+        return sorted(seen)
+    except Exception as e:
+        logger.warning("[upstox_client] /v2/option/contract failed: %s", e)
+        return []

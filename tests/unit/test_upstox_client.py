@@ -106,7 +106,7 @@ def test_get_spot_happy_path():
     assert spot == 24523.75
 
 
-def test_get_spot_returns_none_on_failure():
+def test_get_spot_returns_none_on_401():
     from src.broker.upstox_client import get_spot
     with respx.mock(base_url="https://api.upstox.com") as mock:
         mock.get("/v2/market-quote/ltp").mock(
@@ -116,7 +116,7 @@ def test_get_spot_returns_none_on_failure():
     assert spot is None
 
 
-def test_get_spot_returns_none_when_data_missing():
+def test_get_spot_returns_none_when_data_is_empty():
     from src.broker.upstox_client import get_spot
     fixture = {"status": "success", "data": {}}
     with respx.mock(base_url="https://api.upstox.com") as mock:
@@ -125,3 +125,72 @@ def test_get_spot_returns_none_when_data_missing():
         )
         spot = get_spot("NSE_INDEX|Nifty 50")
     assert spot is None
+
+
+def test_get_spot_returns_none_when_last_price_missing():
+    """Single value present but missing last_price key → None (not crash)."""
+    from src.broker.upstox_client import get_spot
+    fixture = {
+        "status": "success",
+        "data": {
+            "NSE_INDEX:Nifty 50": {"instrument_token": "abc"}  # no last_price
+        },
+    }
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/market-quote/ltp").mock(
+            return_value=httpx.Response(200, json=fixture)
+        )
+        spot = get_spot("NSE_INDEX|Nifty 50")
+    assert spot is None
+
+
+def test_get_expiries_returns_sorted_unique_dates():
+    from src.broker.upstox_client import get_expiries
+    # Upstox /v2/option/contract returns one row per (expiry, strike, CE|PE)
+    # so the same expiry repeats many times; we must dedupe.
+    fixture = {
+        "status": "success",
+        "data": [
+            {"expiry": "2026-05-29", "strike_price": 24500, "instrument_type": "CE"},
+            {"expiry": "2026-05-29", "strike_price": 24500, "instrument_type": "PE"},
+            {"expiry": "2026-04-30", "strike_price": 24500, "instrument_type": "CE"},
+            {"expiry": "2026-05-08", "strike_price": 24500, "instrument_type": "CE"},
+            {"expiry": "2026-05-08", "strike_price": 24550, "instrument_type": "CE"},
+        ],
+    }
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/option/contract").mock(
+            return_value=httpx.Response(200, json=fixture)
+        )
+        expiries = get_expiries("NSE_INDEX|Nifty 50")
+    assert expiries == [
+        date(2026, 4, 30), date(2026, 5, 8), date(2026, 5, 29),
+    ]
+
+
+def test_get_expiries_returns_empty_on_failure():
+    from src.broker.upstox_client import get_expiries
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/option/contract").mock(
+            return_value=httpx.Response(503)
+        )
+        expiries = get_expiries("NSE_INDEX|Nifty 50")
+    assert expiries == []
+
+
+def test_get_expiries_skips_unparseable_dates():
+    from src.broker.upstox_client import get_expiries
+    fixture = {
+        "status": "success",
+        "data": [
+            {"expiry": "2026-04-30", "strike_price": 24500, "instrument_type": "CE"},
+            {"expiry": "garbage",    "strike_price": 24500, "instrument_type": "CE"},
+            {"expiry": "2026-05-08", "strike_price": 24500, "instrument_type": "CE"},
+        ],
+    }
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/option/contract").mock(
+            return_value=httpx.Response(200, json=fixture)
+        )
+        expiries = get_expiries("NSE_INDEX|Nifty 50")
+    assert expiries == [date(2026, 4, 30), date(2026, 5, 8)]
