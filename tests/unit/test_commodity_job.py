@@ -311,3 +311,38 @@ def test_proactive_skips_when_no_spot(in_memory_db):
         commodity_job.commodity_proactive_job()
     assert in_memory_db.query(BrainCall).filter_by(
         asset_class="option").count() == 0
+
+
+def test_commodity_emit_skips_when_option_cap_exceeded(in_memory_db, monkeypatch):
+    """High-conviction MCX_GOLD call is skipped when option exposure is at cap."""
+    from src.options import commodity_job
+    from src.ledger.allocation_guard import CAPS
+    from datetime import date
+
+    # Pre-fill option exposure to exact cap
+    in_memory_db.add(PaperTrade(
+        trade_id=uuid4().hex, call_id=uuid4().hex, ticker="PRE-OPT",
+        direction="BUY", notional_inr=CAPS["option"], entry_price=100.0,
+        quantity=CAPS["option"] / 100.0, status="open", asset_class="option",
+        option_underlying="MCX_GOLDM", option_strike=65000.0,
+        option_expiry=date(2026, 5, 5), option_type="CE",
+    ))
+    in_memory_db.commit()
+
+    _seed_commodity_call(in_memory_db, ticker="MCX_GOLD")
+
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
+         patch("src.options.commodity_job.get_underlying_spot", return_value=65043.0), \
+         patch("src.options.commodity_job.pick_expiry",
+               return_value=date(2026, 5, 5)), \
+         patch("src.options.commodity_job.get_option_premium", return_value=120.0):
+        commodity_job.commodity_option_emit_job()
+
+    # No new option BrainCall created
+    option_calls = in_memory_db.query(BrainCall).filter_by(asset_class="option").all()
+    assert len(option_calls) == 0
+
+    last_run = (in_memory_db.query(SchedulerJobRun)
+                .filter_by(job_name="commodity_emit")
+                .order_by(SchedulerJobRun.started_at.desc()).first())
+    assert "cap_exceeded" in (last_run.summary or "")

@@ -24,6 +24,7 @@ from src.options.chain_fetcher import (
 )
 from src.options.strike_picker import pick_atm_strike, pick_expiry
 from src.options.ledger_helpers import open_option_trade
+from src.ledger.allocation_guard import can_open
 
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,7 @@ def commodity_option_emit_job():
     skipped_already = 0
     skipped_cooldown = 0
     skipped_no_quote = 0
+    skipped_cap = 0
 
     try:
         # Only consider source calls from the brain (asset_class='equity'),
@@ -123,6 +125,16 @@ def commodity_option_emit_job():
                 premium = get_option_premium(underlying, strike, expiry, option_type)
                 if premium is None or premium <= 0:
                     skipped_no_quote += 1
+                    continue
+
+                # Allocation guard — option notional = premium * lot_size * lots(=1)
+                if not can_open(db, asset_class="option",
+                                notional=premium * lot_size):
+                    skipped_cap += 1
+                    logger.info(
+                        "[commodity_emit] option cap exceeded; skipping %s",
+                        call.call_id,
+                    )
                     continue
 
                 synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
@@ -179,7 +191,8 @@ def commodity_option_emit_job():
             f"skipped: {skipped_low_conv} low_conv, "
             f"{skipped_already} already, "
             f"{skipped_cooldown} cooldown, "
-            f"{skipped_no_quote} no_quote"
+            f"{skipped_no_quote} no_quote, "
+            f"{skipped_cap} cap_exceeded"
         )
     except Exception as e:
         run.status = "error"
