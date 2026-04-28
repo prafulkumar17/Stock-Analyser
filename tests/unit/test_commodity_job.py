@@ -1,0 +1,271 @@
+"""Tests for the MCX commodity option emit job."""
+import time
+from datetime import datetime, date, timedelta
+from unittest.mock import patch
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from src.data.database import (
+    Base, BrainCall, PaperTrade, SchedulerJobRun,
+)
+
+
+@pytest.fixture
+def in_memory_db():
+    """In-memory SQLite shared across one test run."""
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    session = Session()
+
+    class _NoCloseSession:
+        def __init__(self, real): self._real = real
+        def __getattr__(self, name): return getattr(self._real, name)
+        def close(self): pass  # Don't actually close — the test owns the session
+
+    yield _NoCloseSession(session)
+    session.close()
+    engine.dispose()
+
+
+def _seed_commodity_call(db, ticker="MCX_GOLD", direction="BUY",
+                         conviction=0.85, time_horizon_days=5,
+                         tier_depth=1, tier_conflict="Confirmed",
+                         timestamp=None):
+    bc = BrainCall(
+        call_id=uuid4().hex,
+        article_id=f"seed-{uuid4().hex}",
+        ticker=ticker,
+        direction=direction,
+        entry_price="market",
+        entry_window="now",
+        stop_loss=None, target_price=None,
+        time_horizon_days=time_horizon_days,
+        reasoning="seeded test call",
+        tier_depth=tier_depth,
+        tier_conflict=tier_conflict,
+        conviction=conviction,
+        ripple_chain_json="[]", source_news_json="[]", per_asset_snapshot_json="{}",
+        thesis_id=uuid4().hex,
+        emit_market_state="open", data_freshness="fresh",
+        sector="Commodities", generated_by="brain",
+        timestamp=timestamp or datetime.utcnow(),
+        hour_bucket=int(time.time() // 3600),
+        asset_class="equity",  # source call is equity-class even for commodity tickers
+    )
+    db.add(bc)
+    db.commit()
+    return bc
+
+
+def test_commodity_specs_lookup():
+    from src.options.commodity_job import COMMODITY_SPECS
+    assert COMMODITY_SPECS["MCX_GOLD"]["upstox_underlying"] == "MCX_GOLDM"
+    assert COMMODITY_SPECS["MCX_GOLD"]["lot_size"] == 100
+    assert COMMODITY_SPECS["MCX_GOLD"]["strike_interval"] == 100
+    assert COMMODITY_SPECS["MCX_CRUDE"]["upstox_underlying"] == "MCX_CRUDEOILM"
+    assert COMMODITY_SPECS["MCX_CRUDE"]["lot_size"] == 10
+    assert COMMODITY_SPECS["MCX_CRUDE"]["strike_interval"] == 10
+
+
+def test_emit_happy_path_creates_braincall_and_papertrade(in_memory_db):
+    from src.options import commodity_job
+
+    seed = _seed_commodity_call(in_memory_db, ticker="MCX_GOLD",
+                                direction="BUY", time_horizon_days=5)
+
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
+         patch("src.options.commodity_job.get_underlying_spot", return_value=65043.0), \
+         patch("src.options.commodity_job.pick_expiry",
+               return_value=date(2026, 5, 5)), \
+         patch("src.options.commodity_job.get_option_premium", return_value=120.0):
+        commodity_job.commodity_option_emit_job()
+
+    # One option BrainCall created
+    option_calls = in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").all()
+    assert len(option_calls) == 1
+    oc = option_calls[0]
+    assert oc.option_underlying == "MCX_GOLDM"
+    assert oc.option_strike == 65000.0   # banker's rounding 65043 → 65000
+    assert oc.option_type == "CE"        # BUY → CE
+    assert oc.option_expiry == date(2026, 5, 5)
+    assert oc.option_lot_size == 100
+    assert oc.option_lots == 1
+    assert oc.article_id == f"option-commodity-{seed.call_id}"
+
+    # One PaperTrade created
+    trades = in_memory_db.query(PaperTrade).filter_by(
+        asset_class="option").all()
+    assert len(trades) == 1
+    assert trades[0].quantity == 100   # lot_size × lots
+    assert trades[0].entry_price == 120.0
+
+
+def test_emit_sell_call_becomes_pe(in_memory_db):
+    from src.options import commodity_job
+    _seed_commodity_call(in_memory_db, ticker="MCX_CRUDE",
+                         direction="SELL", time_horizon_days=5)
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
+         patch("src.options.commodity_job.get_underlying_spot", return_value=6543.0), \
+         patch("src.options.commodity_job.pick_expiry",
+               return_value=date(2026, 5, 19)), \
+         patch("src.options.commodity_job.get_option_premium", return_value=80.0):
+        commodity_job.commodity_option_emit_job()
+
+    oc = in_memory_db.query(BrainCall).filter_by(asset_class="option").first()
+    assert oc.option_type == "PE"
+    assert oc.option_underlying == "MCX_CRUDEOILM"
+
+
+def test_emit_skips_non_commodity_tickers(in_memory_db):
+    from src.options import commodity_job
+    _seed_commodity_call(in_memory_db, ticker="INFY.NS", direction="BUY")
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db):
+        commodity_job.commodity_option_emit_job()
+    assert in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").count() == 0
+
+
+def test_emit_skips_unknown_commodity(in_memory_db):
+    """MCX_SILVER is not in COMMODITY_SPECS — skip without crash."""
+    from src.options import commodity_job
+    _seed_commodity_call(in_memory_db, ticker="MCX_SILVER", direction="BUY")
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db):
+        commodity_job.commodity_option_emit_job()
+    assert in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").count() == 0
+
+
+def test_emit_skips_low_conviction(in_memory_db):
+    from src.options import commodity_job
+    _seed_commodity_call(in_memory_db, ticker="MCX_GOLD", conviction=0.5)
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db):
+        commodity_job.commodity_option_emit_job()
+    assert in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").count() == 0
+
+
+def test_emit_skips_already_emitted(in_memory_db):
+    """Re-running on the same source call doesn't double-emit."""
+    from src.options import commodity_job
+    _seed_commodity_call(in_memory_db, ticker="MCX_GOLD")
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
+         patch("src.options.commodity_job.get_underlying_spot", return_value=65000.0), \
+         patch("src.options.commodity_job.pick_expiry",
+               return_value=date(2026, 5, 5)), \
+         patch("src.options.commodity_job.get_option_premium", return_value=120.0):
+        commodity_job.commodity_option_emit_job()
+        # Force re-process by setting last-success to long ago
+        sjr = in_memory_db.query(SchedulerJobRun).first()
+        sjr.finished_at = datetime.utcnow() - timedelta(hours=24)
+        in_memory_db.commit()
+        commodity_job.commodity_option_emit_job()
+
+    assert in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").count() == 1
+
+
+def test_emit_skips_when_open_option_exists_for_same_strike_expiry_type(in_memory_db):
+    """Cooldown — already-open position at the same (underlying, strike, expiry, type)."""
+    from src.options import commodity_job
+    # Pre-create an open option position
+    in_memory_db.add(PaperTrade(
+        trade_id=uuid4().hex, call_id="dummy", ticker="x",
+        direction="BUY", quantity=100, entry_price=100.0,
+        notional_inr=10000, status="open",
+        asset_class="option",
+        option_underlying="MCX_GOLDM", option_strike=65000.0,
+        option_expiry=date(2026, 5, 5), option_type="CE",
+    ))
+    in_memory_db.commit()
+
+    _seed_commodity_call(in_memory_db, ticker="MCX_GOLD")
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
+         patch("src.options.commodity_job.get_underlying_spot", return_value=65043.0), \
+         patch("src.options.commodity_job.pick_expiry",
+               return_value=date(2026, 5, 5)), \
+         patch("src.options.commodity_job.get_option_premium", return_value=120.0):
+        commodity_job.commodity_option_emit_job()
+
+    # Still only 1 PaperTrade (the seeded one) — no new option call
+    assert in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").count() == 0
+
+
+def test_emit_skips_when_no_spot(in_memory_db):
+    from src.options import commodity_job
+    _seed_commodity_call(in_memory_db, ticker="MCX_GOLD")
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
+         patch("src.options.commodity_job.get_underlying_spot", return_value=None):
+        commodity_job.commodity_option_emit_job()
+    assert in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").count() == 0
+
+
+def test_emit_skips_when_no_premium(in_memory_db):
+    from src.options import commodity_job
+    _seed_commodity_call(in_memory_db, ticker="MCX_GOLD")
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
+         patch("src.options.commodity_job.get_underlying_spot", return_value=65043.0), \
+         patch("src.options.commodity_job.pick_expiry",
+               return_value=date(2026, 5, 5)), \
+         patch("src.options.commodity_job.get_option_premium", return_value=None):
+        commodity_job.commodity_option_emit_job()
+    assert in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").count() == 0
+
+
+def test_emit_one_bad_call_doesnt_kill_run(in_memory_db):
+    """Per-call try/except: a failing call is logged but doesn't abort the loop."""
+    from src.options import commodity_job
+    _seed_commodity_call(in_memory_db, ticker="MCX_GOLD")
+    _seed_commodity_call(in_memory_db, ticker="MCX_CRUDE")
+
+    def flaky_spot(underlying):
+        if underlying == "MCX_GOLDM":
+            raise RuntimeError("upstream chaos for gold only")
+        return 6543.0
+
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
+         patch("src.options.commodity_job.get_underlying_spot", side_effect=flaky_spot), \
+         patch("src.options.commodity_job.pick_expiry",
+               return_value=date(2026, 5, 19)), \
+         patch("src.options.commodity_job.get_option_premium", return_value=80.0):
+        commodity_job.commodity_option_emit_job()
+
+    # Crude succeeded, Gold didn't — exactly 1 option call
+    option_calls = in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").all()
+    assert len(option_calls) == 1
+    assert option_calls[0].option_underlying == "MCX_CRUDEOILM"
+
+
+def test_emit_atomic_rollback_on_open_trade_failure(in_memory_db):
+    """If open_option_trade raises, the BrainCall add is rolled back too."""
+    from src.options import commodity_job
+
+    _seed_commodity_call(in_memory_db, ticker="MCX_GOLD")
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("trade insert failed")
+
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
+         patch("src.options.commodity_job.get_underlying_spot", return_value=65000.0), \
+         patch("src.options.commodity_job.pick_expiry",
+               return_value=date(2026, 5, 5)), \
+         patch("src.options.commodity_job.get_option_premium", return_value=120.0), \
+         patch("src.options.commodity_job.open_option_trade", side_effect=boom):
+        commodity_job.commodity_option_emit_job()
+
+    # No ghost BrainCall
+    assert in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").count() == 0
