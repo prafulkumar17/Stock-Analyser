@@ -64,7 +64,11 @@ def instant_emit_job():
     emails_sent = 0
     skipped_cap = 0
     try:
-        # Find calls that don't yet have a paper_trade
+        # Find calls that don't yet have a paper_trade.
+        # NOTE: outerjoin (not "since last run"): cap-blocked calls remain
+        # eligible across runs and naturally retry once headroom frees up
+        # (Phase 4c). Don't optimize this to a timestamp filter without
+        # also handling the cap-freed-resume case explicitly.
         new_calls = (db.query(BrainCall)
                        .outerjoin(PaperTrade,
                                   BrainCall.call_id == PaperTrade.call_id)

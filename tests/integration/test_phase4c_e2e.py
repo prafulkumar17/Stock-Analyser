@@ -1,13 +1,13 @@
 """End-to-end portfolio cap behavior: 60 equity calls fit at cap, 61st bounces."""
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 
 from src.data.database import (
-    BrainCall, PaperTrade, SchedulerJobRun, EmailLog,
+    BrainCall, PaperTrade, SchedulerJobRun,
 )
 
 
