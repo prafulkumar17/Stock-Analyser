@@ -242,3 +242,72 @@ def test_emit_atomic_rollback_on_open_trade_failure(in_memory_db):
     # No ghost BrainCall
     assert in_memory_db.query(BrainCall).filter_by(
         asset_class="option").count() == 0
+
+
+def test_proactive_opens_2_legs_per_commodity(in_memory_db):
+    from src.options import commodity_job
+
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
+         patch("src.options.commodity_job.get_underlying_spot",
+               side_effect=lambda u: 65043.0 if u == "MCX_GOLDM" else 6543.0), \
+         patch("src.options.commodity_job._monthly_expiry",
+               side_effect=lambda u, today: date(2026, 5, 5) if u == "MCX_GOLDM"
+                                            else date(2026, 5, 19)), \
+         patch("src.options.commodity_job.get_option_premium",
+               side_effect=lambda u, s, e, t: 120.0 if u == "MCX_GOLDM" else 80.0):
+        commodity_job.commodity_proactive_job()
+
+    option_calls = in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").all()
+    assert len(option_calls) == 4   # 2 commodities × 2 legs
+
+    # Each commodity's two legs share a straddle_id
+    straddles = {}
+    for c in option_calls:
+        straddles.setdefault(c.straddle_id, []).append(c)
+    assert len(straddles) == 2
+    for legs in straddles.values():
+        assert len(legs) == 2
+        assert {l.option_type for l in legs} == {"CE", "PE"}
+
+
+def test_proactive_skips_existing_open_legs(in_memory_db):
+    """If both legs of (commodity, strike, expiry) are already open, no new straddle."""
+    from src.options import commodity_job
+
+    # Pre-create both legs of a Goldm straddle
+    for option_type in ("CE", "PE"):
+        in_memory_db.add(PaperTrade(
+            trade_id=uuid4().hex, call_id=f"pre-{option_type}",
+            ticker="x", direction="BUY", quantity=100, entry_price=100.0,
+            notional_inr=10000, status="open",
+            asset_class="option",
+            option_underlying="MCX_GOLDM", option_strike=65000.0,
+            option_expiry=date(2026, 5, 5), option_type=option_type,
+        ))
+    in_memory_db.commit()
+
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
+         patch("src.options.commodity_job.get_underlying_spot",
+               side_effect=lambda u: 65043.0 if u == "MCX_GOLDM" else 6543.0), \
+         patch("src.options.commodity_job._monthly_expiry",
+               side_effect=lambda u, today: date(2026, 5, 5) if u == "MCX_GOLDM"
+                                            else date(2026, 5, 19)), \
+         patch("src.options.commodity_job.get_option_premium",
+               side_effect=lambda u, s, e, t: 120.0 if u == "MCX_GOLDM" else 80.0):
+        commodity_job.commodity_proactive_job()
+
+    # Goldm legs are dedup'd (0 new); Crudeoilm pair opens (2 new) = 2 option calls
+    option_calls = in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").all()
+    assert len(option_calls) == 2
+    assert all(c.option_underlying == "MCX_CRUDEOILM" for c in option_calls)
+
+
+def test_proactive_skips_when_no_spot(in_memory_db):
+    from src.options import commodity_job
+    with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
+         patch("src.options.commodity_job.get_underlying_spot", return_value=None):
+        commodity_job.commodity_proactive_job()
+    assert in_memory_db.query(BrainCall).filter_by(
+        asset_class="option").count() == 0

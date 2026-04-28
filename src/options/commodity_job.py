@@ -189,3 +189,127 @@ def commodity_option_emit_job():
         run.finished_at = datetime.utcnow()
         db.commit()
         db.close()
+
+
+def _monthly_expiry(underlying: str, today: date) -> Optional[date]:
+    """
+    Pick this month's monthly expiry if it has >7 days of buffer; else next month's.
+    Falls back to the longest available expiry if neither matches.
+
+    For MCX commodities, 'monthly expiry' = the only expiry in a given calendar
+    month (Goldm typically expires on the 5th, Crudeoilm on the 19th-ish).
+    """
+    from src.options.chain_fetcher import get_available_expiries
+    available = get_available_expiries(underlying)
+    if not available:
+        return None
+    cutoff = today + timedelta(days=7)
+    this_month = [e for e in available if e.year == today.year and e.month == today.month]
+    if this_month:
+        latest_this_month = max(this_month)
+        if latest_this_month >= cutoff:
+            return latest_this_month
+    next_year = today.year + (1 if today.month == 12 else 0)
+    next_month_num = 1 if today.month == 12 else today.month + 1
+    next_month = [e for e in available if e.year == next_year and e.month == next_month_num]
+    if next_month:
+        return max(next_month)
+    return available[-1]
+
+
+def _emit_proactive_leg(db, *, source_ticker, underlying, strike, expiry,
+                        option_type, premium, lot_size, straddle_id) -> None:
+    """Create BrainCall + PaperTrade for one leg of a commodity straddle (atomic)."""
+    synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
+                    f"{expiry.isoformat()}")
+    today = date.today()
+    bc = BrainCall(
+        call_id=uuid4().hex,
+        article_id=f"option-commodity-proactive-{straddle_id}-{option_type}",
+        ticker=synthetic_id,
+        direction="BUY",
+        entry_price=f"premium {premium:.2f}",
+        entry_window="market open",
+        stop_loss=None, target_price=None,
+        time_horizon_days=(expiry - today).days,
+        reasoning=(f"Proactive monthly straddle: {underlying} {strike} "
+                   f"{option_type} expiring {expiry.isoformat()} "
+                   f"(source commodity {source_ticker})."),
+        tier_depth=1, tier_conflict="Confirmed", conviction=0.6,
+        ripple_chain_json="[]", source_news_json="[]", per_asset_snapshot_json="{}",
+        thesis_id=uuid4().hex,
+        emit_market_state="open", data_freshness="fresh",
+        sector="Commodities", generated_by="commodity_proactive",
+        hour_bucket=int(time.time() // 3600),
+        asset_class="option",
+        option_underlying=underlying,
+        option_type=option_type,
+        option_strike=float(strike),
+        option_expiry=expiry,
+        option_lot_size=lot_size,
+        option_lots=1,
+        straddle_id=straddle_id,
+    )
+    db.add(bc)
+    try:
+        open_option_trade(db, bc, premium=premium, lot_size=lot_size,
+                          lots=1, straddle_id=straddle_id)
+    except Exception:
+        db.rollback()
+        raise
+
+
+def commodity_proactive_job():
+    """Open monthly ATM straddles on Goldm and Crudeoilm."""
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="commodity_proactive")
+    db.add(run); db.commit()
+    summaries: list[str] = []
+    today = date.today()
+    try:
+        for source_ticker, spec in COMMODITY_SPECS.items():
+            try:
+                underlying = spec["upstox_underlying"]
+                lot_size = spec["lot_size"]
+
+                spot = get_underlying_spot(underlying)
+                if spot is None:
+                    summaries.append(f"{underlying}: skipped (no spot)")
+                    continue
+                expiry = _monthly_expiry(underlying, today)
+                if expiry is None:
+                    summaries.append(f"{underlying}: skipped (no expiry)")
+                    continue
+                strike = pick_atm_strike(underlying, spot)
+                straddle_id = uuid4().hex
+
+                legs_emitted = 0
+                for option_type in ("CE", "PE"):
+                    if _has_open_option(db, underlying, strike, expiry, option_type):
+                        continue
+                    premium = get_option_premium(underlying, strike, expiry, option_type)
+                    if premium is None or premium <= 0:
+                        continue
+                    _emit_proactive_leg(
+                        db, source_ticker=source_ticker, underlying=underlying,
+                        strike=strike, expiry=expiry, option_type=option_type,
+                        premium=premium, lot_size=lot_size, straddle_id=straddle_id,
+                    )
+                    legs_emitted += 1
+                summaries.append(
+                    f"{underlying}: {legs_emitted} legs at {strike} ({expiry.isoformat()})"
+                )
+            except Exception as e:
+                logger.exception(f"commodity proactive for {source_ticker} failed: {e}")
+                summaries.append(f"{source_ticker}: failed ({e})")
+
+        run.status = "success"
+        run.summary = "; ".join(summaries) if summaries else "no commodities"
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("commodity_proactive fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()
