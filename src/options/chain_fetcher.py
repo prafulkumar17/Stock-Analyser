@@ -19,8 +19,10 @@ logger = logging.getLogger(__name__)
 
 
 _INSTRUMENT_KEY = {
-    "NIFTY":     "NSE_INDEX|Nifty 50",
-    "BANKNIFTY": "NSE_INDEX|Nifty Bank",
+    "NIFTY":         "NSE_INDEX|Nifty 50",
+    "BANKNIFTY":     "NSE_INDEX|Nifty Bank",
+    "MCX_GOLDM":     "MCX_FO|Goldm",
+    "MCX_CRUDEOILM": "MCX_FO|Crudeoilm",
 }
 
 # Per-day caches, success-only.

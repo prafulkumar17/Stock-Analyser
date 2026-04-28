@@ -244,3 +244,41 @@ def test_unknown_underlying_returns_none():
     assert spot is None
     assert expiries == []
     assert premium is None
+
+
+def test_get_underlying_spot_mcx_goldm():
+    fixture = {
+        "status": "success",
+        "data": {"MCX_FO:Goldm": {"last_price": 65043.0}},
+    }
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/market-quote/ltp").mock(
+            return_value=httpx.Response(200, json=fixture)
+        )
+        spot = get_underlying_spot("MCX_GOLDM")
+    assert spot == 65043.0
+
+
+def test_get_underlying_spot_mcx_crudeoilm():
+    fixture = {
+        "status": "success",
+        "data": {"MCX_FO:Crudeoilm": {"last_price": 6543.0}},
+    }
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/market-quote/ltp").mock(
+            return_value=httpx.Response(200, json=fixture)
+        )
+        spot = get_underlying_spot("MCX_CRUDEOILM")
+    assert spot == 6543.0
+
+
+def test_unknown_mcx_commodity_returns_none():
+    """MCX_SILVER is not in _INSTRUMENT_KEY → None without HTTP."""
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        # No mock route → any HTTP call would raise
+        spot = get_underlying_spot("MCX_SILVER")
+        expiries = get_available_expiries("MCX_SILVER")
+        premium = get_option_premium("MCX_SILVER", 100, date(2026, 5, 5), "CE")
+    assert spot is None
+    assert expiries == []
+    assert premium is None
