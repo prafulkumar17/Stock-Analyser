@@ -4,36 +4,9 @@ from datetime import datetime, date, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
-import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
-
 from src.data.database import (
-    Base, BrainCall, PaperTrade, SchedulerJobRun,
+    BrainCall, PaperTrade, SchedulerJobRun,
 )
-
-
-@pytest.fixture
-def in_memory_db():
-    """In-memory SQLite shared across one test run."""
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(engine)
-    Session = sessionmaker(bind=engine)
-    session = Session()
-
-    class _NoCloseSession:
-        def __init__(self, real): self._real = real
-        def __getattr__(self, name): return getattr(self._real, name)
-        def close(self): pass  # Don't actually close — the test owns the session
-
-    yield _NoCloseSession(session)
-    session.close()
-    engine.dispose()
 
 
 def _seed_commodity_call(db, ticker="MCX_GOLD", direction="BUY",
