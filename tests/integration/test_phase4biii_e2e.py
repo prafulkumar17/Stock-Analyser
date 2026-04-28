@@ -11,6 +11,7 @@ from src.data.database import (
 )
 
 
+@pytest.mark.integration
 def test_full_pipeline_commodity_call_to_open_paper_trade(in_memory_db):
     """Seed an MCX_GOLD high-conviction call → fire emit → verify PaperTrade lands."""
     from src.options import commodity_job
