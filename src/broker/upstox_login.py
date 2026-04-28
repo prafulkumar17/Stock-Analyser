@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 from typing import Optional
 
+import httpx
+
 
 def rewrite_env_token(env_path: Path, new_token: str) -> None:
     """
@@ -31,3 +33,42 @@ def rewrite_env_token(env_path: Path, new_token: str) -> None:
     tmp = env_path.with_suffix(env_path.suffix + ".tmp")
     tmp.write_text(new_text, encoding="utf-8")
     os.replace(tmp, env_path)
+
+
+def _base_url() -> str:
+    return os.environ.get("UPSTOX_BASE_URL", "https://api.upstox.com")
+
+
+def exchange_code_for_token(
+    code: str, client_id: str, client_secret: str, redirect_uri: str,
+) -> Optional[str]:
+    """
+    POST /v2/login/authorization/token with the auth code from the OAuth
+    redirect; return the access_token string or None on any failure.
+    """
+    try:
+        resp = httpx.post(
+            f"{_base_url()}/v2/login/authorization/token",
+            data={
+                "code": code,
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            },
+            headers={"Accept": "application/json"},
+            timeout=15.0,
+        )
+        if resp.status_code != 200:
+            print(f"[upstox_login] token exchange failed: status={resp.status_code} body={resp.text[:300]}",
+                  file=sys.stderr)
+            return None
+        token = resp.json().get("data", {}).get("access_token")
+        if not token:
+            print(f"[upstox_login] token exchange OK but no access_token in response: {resp.text[:300]}",
+                  file=sys.stderr)
+            return None
+        return token
+    except Exception as e:
+        print(f"[upstox_login] token exchange error: {e}", file=sys.stderr)
+        return None

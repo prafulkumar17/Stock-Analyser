@@ -66,3 +66,55 @@ def test_rewrite_env_preserves_inline_comment_lines(tmp_path: Path):
     assert lines[1] == "UPSTOX_ACCESS_TOKEN=newval"
     assert lines[2] == "# Other config"
     assert lines[3] == "FOO=bar"
+
+
+import httpx
+import respx
+
+
+def test_exchange_code_for_token_success():
+    from src.broker.upstox_login import exchange_code_for_token
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.post("/v2/login/authorization/token").mock(
+            return_value=httpx.Response(200, json={
+                "status": "success",
+                "data": {"access_token": "the-new-token", "user_id": "abc"},
+            })
+        )
+        token = exchange_code_for_token(
+            code="auth-code-123",
+            client_id="my-app-key",
+            client_secret="my-app-secret",
+            redirect_uri="http://localhost:5000/callback",
+        )
+    assert token == "the-new-token"
+
+
+def test_exchange_code_for_token_returns_none_on_4xx():
+    from src.broker.upstox_login import exchange_code_for_token
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.post("/v2/login/authorization/token").mock(
+            return_value=httpx.Response(400, json={"error": "invalid_grant"})
+        )
+        token = exchange_code_for_token(
+            code="bad-code",
+            client_id="my-app-key",
+            client_secret="my-app-secret",
+            redirect_uri="http://localhost:5000/callback",
+        )
+    assert token is None
+
+
+def test_exchange_code_for_token_returns_none_when_token_missing():
+    from src.broker.upstox_login import exchange_code_for_token
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.post("/v2/login/authorization/token").mock(
+            return_value=httpx.Response(200, json={"status": "success", "data": {}})
+        )
+        token = exchange_code_for_token(
+            code="weird-code",
+            client_id="my-app-key",
+            client_secret="my-app-secret",
+            redirect_uri="http://localhost:5000/callback",
+        )
+    assert token is None
