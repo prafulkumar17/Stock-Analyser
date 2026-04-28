@@ -21,6 +21,7 @@ from src.options.strike_picker import (
     pick_atm_strike, underlying_for_sector, pick_expiry,
 )
 from src.options.ledger_helpers import open_option_trade
+from src.ledger.allocation_guard import can_open
 
 
 logger = logging.getLogger(__name__)
@@ -80,6 +81,7 @@ def option_translation_job():
     skipped_no_quote = 0
     skipped_already_translated = 0
     skipped_unsupported_sector = 0
+    skipped_cap = 0
     try:
         # Only consider equity calls that arrived since our last successful run.
         # First-run fallback: 1 hour of history.
@@ -123,9 +125,19 @@ def option_translation_job():
                     skipped_no_quote += 1
                     continue
 
+                lot_size = _lot_size_for(underlying)
+                # Allocation guard — option notional = premium * lot_size * lots(=1)
+                notional = premium * lot_size
+                if not can_open(db, asset_class="option", notional=notional):
+                    skipped_cap += 1
+                    logger.info(
+                        "[option_translation] option cap exceeded; skipping %s",
+                        call.call_id,
+                    )
+                    continue
+
                 synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
                                 f"{expiry.isoformat()}")
-                lot_size = _lot_size_for(underlying)
                 option_call = BrainCall(
                     call_id=uuid4().hex,
                     article_id=f"option-translate-{call.call_id}",
@@ -181,7 +193,8 @@ def option_translation_job():
             f"{skipped_already_translated} already, "
             f"{skipped_unsupported_sector} sector, "
             f"{skipped_cooldown} cooldown, "
-            f"{skipped_no_quote} no_quote"
+            f"{skipped_no_quote} no_quote, "
+            f"{skipped_cap} cap_exceeded"
         )
     except Exception as e:
         run.status = "error"
