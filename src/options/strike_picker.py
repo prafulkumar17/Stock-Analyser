@@ -15,12 +15,20 @@ from src.options.chain_fetcher import get_available_expiries
 
 NIFTY_STRIKE_INTERVAL = 50
 BANKNIFTY_STRIKE_INTERVAL = 100
+MCX_GOLDM_STRIKE_INTERVAL = 100
+MCX_CRUDEOILM_STRIKE_INTERVAL = 10
+
+_STRIKE_INTERVALS: dict[str, int] = {
+    "NIFTY":          NIFTY_STRIKE_INTERVAL,
+    "BANKNIFTY":      BANKNIFTY_STRIKE_INTERVAL,
+    "MCX_GOLDM":      MCX_GOLDM_STRIKE_INTERVAL,
+    "MCX_CRUDEOILM": MCX_CRUDEOILM_STRIKE_INTERVAL,
+}
 
 
 def pick_atm_strike(underlying: str, spot: float) -> int:
     """Round spot to the nearest valid strike for this underlying."""
-    interval = (NIFTY_STRIKE_INTERVAL if underlying == "NIFTY"
-                else BANKNIFTY_STRIKE_INTERVAL)
+    interval = _STRIKE_INTERVALS.get(underlying, NIFTY_STRIKE_INTERVAL)
     # Banker's rounding (Python's default round)
     return int(round(spot / interval) * interval)
 

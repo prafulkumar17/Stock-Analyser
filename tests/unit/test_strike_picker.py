@@ -11,13 +11,17 @@ from src.options.strike_picker import (
 
 
 @pytest.mark.parametrize("underlying, spot, expected", [
-    ("NIFTY",     23042.50, 23050),    # rounds up (closer to 23050)
-    ("NIFTY",     23024.99, 23000),    # rounds down
-    ("NIFTY",     23025.00, 23000),    # banker's rounding (exactly halfway → even)
-    ("NIFTY",     23025.01, 23050),    # just over halfway → up
-    ("BANKNIFTY", 49520.0,  49500),    # rounds down
-    ("BANKNIFTY", 49570.0,  49600),    # rounds up
-    ("BANKNIFTY", 49550.0,  49600),    # banker's rounding
+    ("NIFTY",         23042.50, 23050),    # rounds up (closer to 23050)
+    ("NIFTY",         23024.99, 23000),    # rounds down
+    ("NIFTY",         23025.00, 23000),    # banker's rounding (exactly halfway → even)
+    ("NIFTY",         23025.01, 23050),    # just over halfway → up
+    ("BANKNIFTY",     49520.0,  49500),    # rounds down
+    ("BANKNIFTY",     49570.0,  49600),    # rounds up
+    ("BANKNIFTY",     49550.0,  49600),    # banker's rounding
+    ("MCX_GOLDM",     65043.0,  65000),    # ₹100 interval, rounds down
+    ("MCX_GOLDM",     65071.0,  65100),    # ₹100 interval, rounds up
+    ("MCX_CRUDEOILM", 6543.0,   6540),     # ₹10 interval
+    ("MCX_CRUDEOILM", 6546.0,   6550),     # ₹10 interval, rounds up
 ])
 def test_pick_atm_strike(underlying, spot, expected):
     assert pick_atm_strike(underlying, spot) == expected
