@@ -97,3 +97,52 @@ def test_pick_expiry_no_available_returns_none():
                return_value=[]):
         exp = pick_expiry("NIFTY", time_horizon_days=5, today=date(2026, 5, 4))
     assert exp is None
+
+
+def test_pick_expiry_commodity_skips_weekly_bias_at_short_horizon():
+    """
+    Demonstrates the divergence between equity short-horizon weekly bias and
+    commodity 'always earliest >= target' logic.
+
+    With available = [May 7, May 28] and horizon=4:
+      - Equity (NIFTY) short-horizon (≤5) branch picks May 7 — earliest
+        strictly after today.
+      - Commodity (MCX_GOLDM) computes target = today+4 = May 8 → skips May 7
+        (because May 7 < May 8) → picks May 28.
+
+    Before the new branch is added, MCX_GOLDM would fall into the equity
+    short-horizon code and incorrectly pick May 7 — this test catches that.
+    """
+    today = date(2026, 5, 4)
+    available = [date(2026, 5, 7), date(2026, 5, 28)]
+
+    with patch("src.options.strike_picker.get_available_expiries",
+               return_value=available):
+        equity_exp = pick_expiry("NIFTY", time_horizon_days=4, today=today)
+        commodity_exp = pick_expiry("MCX_GOLDM", time_horizon_days=4, today=today)
+
+    assert equity_exp == date(2026, 5, 7)        # equity weekly bias
+    assert commodity_exp == date(2026, 5, 28)    # commodity skips weekly
+
+
+def test_pick_expiry_commodity_long_horizon_picks_earliest_monthly():
+    today = date(2026, 5, 4)
+    available = [
+        date(2026, 5, 5),
+        date(2026, 6, 5),
+        date(2026, 7, 7),
+    ]
+    with patch("src.options.strike_picker.get_available_expiries",
+               return_value=available):
+        exp = pick_expiry("MCX_CRUDEOILM", time_horizon_days=20, today=today)
+    # earliest expiry >= today + 20 = May 24 → June 5
+    assert exp == date(2026, 6, 5)
+
+
+def test_pick_expiry_commodity_horizon_exceeds_returns_longest():
+    today = date(2026, 5, 4)
+    available = [date(2026, 5, 5), date(2026, 6, 5)]
+    with patch("src.options.strike_picker.get_available_expiries",
+               return_value=available):
+        exp = pick_expiry("MCX_GOLDM", time_horizon_days=180, today=today)
+    assert exp == date(2026, 6, 5)

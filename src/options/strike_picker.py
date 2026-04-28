@@ -49,20 +49,33 @@ def pick_expiry(
     underlying: str, time_horizon_days: int, today: date,
 ) -> Optional[date]:
     """
-    Select an NSE expiry appropriate for the given horizon.
+    Select an expiry appropriate for the given horizon.
 
-    Short horizon (≤5 days): earliest expiry strictly after today
-    (nearest weekly expiry is sufficient for a short-dated trade).
+    For MCX commodity options (underlying.startswith("MCX_")):
+        Always picks the earliest expiry >= today + horizon. Commodity options
+        are monthly only — there's no weekly cadence to bias toward.
 
-    Longer horizon (>5 days): earliest expiry >= today + time_horizon_days,
-    falling back to the longest available when the horizon exceeds all expiries.
+    For NSE index options:
+        Short horizon (≤5 days): earliest expiry strictly after today
+        (nearest weekly expiry is sufficient for a short-dated trade).
+        Longer horizon (>5 days): earliest expiry >= today + time_horizon_days.
 
+    Falls back to the longest available when the horizon exceeds all expiries.
     Returns None if no expiries are available.
     """
     available = get_available_expiries(underlying)
     if not available:
         return None
 
+    if underlying.startswith("MCX_"):
+        # Commodity options: monthly only, no short-horizon weekly bias
+        target = today + timedelta(days=time_horizon_days)
+        for exp in available:
+            if exp >= target:
+                return exp
+        return available[-1]
+
+    # NSE index options: weekly + monthly cadence
     if time_horizon_days <= _SHORT_HORIZON_DAYS:
         # Nearest future expiry (weekly)
         for exp in available:
