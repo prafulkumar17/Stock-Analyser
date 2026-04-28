@@ -3,6 +3,11 @@
 The option-chain pipeline (Phase 4b-i) fetches NIFTY/BankNIFTY data via
 Upstox. This is a one-time setup, then a 10-second daily token refresh.
 
+## Prerequisites
+
+1. Python 3.11+ with the project's virtualenv activated.
+2. `pip install -r requirements.txt` from the repo root.
+
 ## One-time
 
 1. **Open an Upstox account** at https://upstox.com (KYC required, ~1 day).
@@ -10,6 +15,9 @@ Upstox. This is a one-time setup, then a 10-second daily token refresh.
    - Name: anything (e.g. "stock-codd-local")
    - Redirect URI: **exactly** `http://localhost:5000/callback`
      (must match `UPSTOX_REDIRECT_URI` in `.env`)
+   - If these don't match exactly (including trailing slash and `http` vs `https`),
+     Upstox will reject the login attempt with "redirect_uri mismatch" before the
+     code reaches your terminal — fix both sides and retry.
 3. **Copy the app's API key + secret** into your `.env`:
    ```
    UPSTOX_API_KEY=<from app page>
@@ -31,9 +39,12 @@ The script will:
 4. The script captures the code, exchanges it for an `access_token`, and
    rewrites that single line in `.env`
 
-Tokens expire at ~3:30 AM IST. If the scheduler runs after then without a
-fresh token, you'll see `[upstox_client] AUTH FAILED — run upstox_login`
-in `/scheduler/runs` summaries with `0 emitted; ... no_quote` skips.
+The token rotates at ~3:30 AM IST, so run this command before market open
+(the `option_translation` job fires every 5 minutes around the clock and
+will start hitting Upstox the moment markets open at 09:15 IST). If you
+forget, you'll see `[upstox_client] AUTH FAILED — run upstox_login` in
+`/scheduler/runs` summaries with `0 emitted; ... no_quote` skips —
+re-run the command and the next 5-minute tick will recover.
 
 ## Troubleshooting
 
