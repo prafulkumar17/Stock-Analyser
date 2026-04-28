@@ -16,7 +16,8 @@ from src.data.database import (
     BrainCall, PaperTrade, SessionLocal, SchedulerJobRun,
 )
 from src.mf.scanner import pick_top_for_sector
-from src.notifier.ledger import PaperTradeLedger
+from src.ledger.allocation_guard import can_open
+from src.notifier.ledger import PaperTradeLedger, TRADE_SIZE_INR
 from src.scheduler.sectors import get_active_sectors
 
 
@@ -78,6 +79,10 @@ def mf_scan_job():
                 pick = pick_top_for_sector(sector, db)
                 if pick is None:
                     summaries.append(f"{sector}: skipped (no eligible funds)")
+                    continue
+                # Allocation guard — MF sized at TRADE_SIZE_INR fixed
+                if not can_open(db, asset_class="mf", notional=TRADE_SIZE_INR):
+                    summaries.append(f"{sector}: skipped (cap_exceeded)")
                     continue
                 call = _emit_call(db, sector, pick)
                 ledger.open_trade(call, current_price=pick["latest_nav"])

@@ -148,3 +148,44 @@ def test_mf_scan_continues_on_per_sector_failure(in_memory_db, monkeypatch):
     calls = in_memory_db.query(BrainCall).all()
     assert len(calls) == 1
     assert calls[0].sector == "Energy"
+
+
+def test_mf_scan_skips_when_mf_cap_exceeded(in_memory_db, monkeypatch):
+    """When MF exposure is at cap, new MF picks are skipped, not opened."""
+    from src.mf import job as mf_job
+    from src.ledger.allocation_guard import CAPS
+    from src.data.database import PaperTrade, SchedulerJobRun, ActiveSector
+    from uuid import uuid4
+
+    # Pre-fill MF exposure to exact cap (₹2L)
+    in_memory_db.add(PaperTrade(
+        trade_id=uuid4().hex, call_id=uuid4().hex, ticker="PRE-MF",
+        direction="BUY", notional_inr=CAPS["mf"], entry_price=100.0,
+        quantity=CAPS["mf"] / 100.0, status="open", asset_class="mf",
+    ))
+    in_memory_db.add(ActiveSector(sector="IT", enabled=True))
+    in_memory_db.commit()
+
+    monkeypatch.setattr(mf_job, "SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr(mf_job, "get_active_sectors", lambda db: ["IT"])
+    monkeypatch.setattr(mf_job, "pick_top_for_sector",
+                        lambda sector, db: {
+                            "scheme_code": "120010",
+                            "scheme_name": "Test Equity Fund",
+                            "category": "sector_it",
+                            "latest_nav": 100.0,
+                            "sharpe": 1.5,
+                        })
+
+    mf_job.mf_scan_job()
+
+    # No new MF trade was opened for "120010"
+    new_trades = in_memory_db.query(PaperTrade).filter_by(
+        ticker="120010", status="open").all()
+    assert len(new_trades) == 0
+
+    # Run summary records cap_exceeded
+    last_run = (in_memory_db.query(SchedulerJobRun)
+                .filter_by(job_name="mf_scan")
+                .order_by(SchedulerJobRun.started_at.desc()).first())
+    assert "cap_exceeded" in (last_run.summary or "")
