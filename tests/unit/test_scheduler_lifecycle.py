@@ -13,7 +13,7 @@ def stop_scheduler_after_test():
     stop()
 
 
-def test_start_returns_scheduler_with_10_jobs(monkeypatch):
+def test_start_returns_scheduler_with_12_jobs(monkeypatch):
     # Patch seed_active_sectors_if_empty to avoid needing the real DB
     monkeypatch.setattr(
         "src.scheduler.scheduler._seed_active_sectors_if_empty",
@@ -27,6 +27,7 @@ def test_start_returns_scheduler_with_10_jobs(monkeypatch):
         "instant_emit", "mark_to_market", "daily_digest",
         "mf_scan",
         "option_translation", "option_proactive",
+        "commodity_emit", "commodity_proactive",
     }
 
 
