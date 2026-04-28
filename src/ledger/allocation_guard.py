@@ -9,7 +9,6 @@ Pure functions — no module state beyond computed constants at import time.
 """
 import logging
 import os
-from typing import Optional
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session

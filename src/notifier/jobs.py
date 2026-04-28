@@ -16,7 +16,8 @@ from src.notifier.email_sender import send_html_email
 from src.notifier.email_templates import (
     render_instant_call_email, render_daily_digest_email,
 )
-from src.notifier.ledger import PaperTradeLedger
+from src.ledger.allocation_guard import can_open
+from src.notifier.ledger import PaperTradeLedger, TRADE_SIZE_INR
 from src.notifier.ledger_writer import write_ledger_workbook
 from src.mf.nav_fetcher import get_nav
 from src.notifier.price_fetcher import get_close_price
@@ -61,6 +62,7 @@ def instant_emit_job():
 
     opened = 0
     emails_sent = 0
+    skipped_cap = 0
     try:
         # Find calls that don't yet have a paper_trade
         new_calls = (db.query(BrainCall)
@@ -88,7 +90,15 @@ def instant_emit_job():
                     for opp in open_to_reverse:
                         ledger.close_for_reverse(opp, current_price=price)
 
-                # Open the new trade (always)
+                # Allocation guard — equity sized at TRADE_SIZE_INR fixed
+                if not can_open(db, asset_class="equity", notional=TRADE_SIZE_INR):
+                    skipped_cap += 1
+                    logger.info(
+                        "[instant_emit] equity cap exceeded; skipping call %s",
+                        call.call_id,
+                    )
+                    continue
+
                 ledger.open_trade(call, current_price=price)
                 opened += 1
 
@@ -118,7 +128,8 @@ def instant_emit_job():
                 logger.exception(f"instant_emit per-call failure {call.call_id}: {e}")
 
         run.status = "success"
-        run.summary = f"{opened} trades opened, {emails_sent} emails sent"
+        run.summary = (f"{opened} trades opened, {emails_sent} emails sent, "
+                       f"{skipped_cap} cap_exceeded")
     except Exception as e:
         run.status = "error"
         run.error = str(e)

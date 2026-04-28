@@ -148,3 +148,58 @@ def test_instant_emit_reverse_call_closes_opposite_open_trade(
                   .filter_by(call_id="c-buy").one())
     assert buy_trade.status == "closed_reverse"
     assert buy_trade.exit_reason == "closed_reverse"
+
+
+def test_instant_emit_skips_when_equity_cap_exceeded(in_memory_db, monkeypatch):
+    """When equity exposure is at cap, new equity calls are skipped, not opened."""
+    from src.notifier import jobs
+    from src.ledger.allocation_guard import CAPS
+    from src.data.database import BrainCall, PaperTrade
+    from datetime import datetime
+    from uuid import uuid4
+    import time
+
+    # Pre-fill equity exposure to exact cap (₹6L)
+    in_memory_db.add(PaperTrade(
+        trade_id=uuid4().hex, call_id=uuid4().hex, ticker="PRE.NS",
+        direction="BUY", notional_inr=CAPS["equity"], entry_price=100.0,
+        quantity=CAPS["equity"] / 100.0, status="open", asset_class="equity",
+    ))
+    in_memory_db.commit()
+
+    # Seed a high-conviction equity BrainCall that would normally open
+    seed = BrainCall(
+        call_id=uuid4().hex,
+        article_id=f"seed-{uuid4().hex}",
+        ticker="INFY.NS", direction="BUY",
+        entry_price="market", entry_window="now",
+        stop_loss=None, target_price=None,
+        time_horizon_days=5, reasoning="cap-exceed test",
+        tier_depth=1, tier_conflict="Confirmed", conviction=0.9,
+        ripple_chain_json="[]", source_news_json="[]", per_asset_snapshot_json="{}",
+        thesis_id=uuid4().hex,
+        emit_market_state="open", data_freshness="fresh",
+        sector="IT", generated_by="brain",
+        timestamp=datetime.utcnow(),
+        hour_bucket=int(time.time() // 3600),
+        asset_class="equity",
+    )
+    in_memory_db.add(seed); in_memory_db.commit()
+
+    monkeypatch.setattr(jobs, "SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr(jobs, "get_close_price", lambda t: 1500.0)
+
+    jobs.instant_emit_job()
+
+    # No new trade for the seeded call (only the pre-fill remains)
+    new_trades = in_memory_db.query(PaperTrade).filter_by(
+        ticker="INFY.NS", status="open").all()
+    assert len(new_trades) == 0
+
+    # Run summary records cap_exceeded
+    from src.data.database import SchedulerJobRun
+    last_run = (in_memory_db.query(SchedulerJobRun)
+                .filter_by(job_name="instant_emit")
+                .order_by(SchedulerJobRun.started_at.desc()).first())
+    assert "cap_exceeded" in (last_run.summary or "")
+    assert "1 cap_exceeded" in (last_run.summary or "")
