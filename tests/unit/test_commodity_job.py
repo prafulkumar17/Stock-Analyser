@@ -319,12 +319,13 @@ def test_commodity_emit_skips_when_option_cap_exceeded(in_memory_db, monkeypatch
     from src.ledger.allocation_guard import CAPS
     from datetime import date
 
-    # Pre-fill option exposure to exact cap
+    # Pre-fill at a DIFFERENT strike so the cooldown check (_has_open_option)
+    # passes — that way the cap check is the actual gate that blocks the new call.
     in_memory_db.add(PaperTrade(
         trade_id=uuid4().hex, call_id=uuid4().hex, ticker="PRE-OPT",
         direction="BUY", notional_inr=CAPS["option"], entry_price=100.0,
         quantity=CAPS["option"] / 100.0, status="open", asset_class="option",
-        option_underlying="MCX_GOLDM", option_strike=65000.0,
+        option_underlying="MCX_GOLDM", option_strike=60000.0,
         option_expiry=date(2026, 5, 5), option_type="CE",
     ))
     in_memory_db.commit()
@@ -345,4 +346,6 @@ def test_commodity_emit_skips_when_option_cap_exceeded(in_memory_db, monkeypatch
     last_run = (in_memory_db.query(SchedulerJobRun)
                 .filter_by(job_name="commodity_emit")
                 .order_by(SchedulerJobRun.started_at.desc()).first())
-    assert "cap_exceeded" in (last_run.summary or "")
+    assert "1 cap_exceeded" in (last_run.summary or ""), (
+        f"expected cap_exceeded counter == 1, got summary: {last_run.summary!r}"
+    )
