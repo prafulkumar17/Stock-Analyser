@@ -1,0 +1,47 @@
+# Upstox broker setup
+
+The option-chain pipeline (Phase 4b-i) fetches NIFTY/BankNIFTY data via
+Upstox. This is a one-time setup, then a 10-second daily token refresh.
+
+## One-time
+
+1. **Open an Upstox account** at https://upstox.com (KYC required, ~1 day).
+2. **Create an API app** at https://account.upstox.com/developer/apps:
+   - Name: anything (e.g. "stock-codd-local")
+   - Redirect URI: **exactly** `http://localhost:5000/callback`
+     (must match `UPSTOX_REDIRECT_URI` in `.env`)
+3. **Copy the app's API key + secret** into your `.env`:
+   ```
+   UPSTOX_API_KEY=<from app page>
+   UPSTOX_API_SECRET=<from app page>
+   UPSTOX_REDIRECT_URI=http://localhost:5000/callback
+   UPSTOX_ACCESS_TOKEN=
+   ```
+
+## Daily (every morning before scheduler runs)
+
+```bash
+python -m src.broker.upstox_login
+```
+
+The script will:
+1. Open your default browser to Upstox's OAuth page
+2. You log in (with TOTP if 2FA enabled) and approve
+3. Upstox redirects to `localhost:5000/callback`
+4. The script captures the code, exchanges it for an `access_token`, and
+   rewrites that single line in `.env`
+
+Tokens expire at ~3:30 AM IST. If the scheduler runs after then without a
+fresh token, you'll see `[upstox_client] AUTH FAILED — run upstox_login`
+in `/scheduler/runs` summaries with `0 emitted; ... no_quote` skips.
+
+## Troubleshooting
+
+- **Browser doesn't open:** copy the URL printed to terminal and paste it
+  manually into a browser.
+- **"This site can't be reached" on the redirect:** the local server is
+  short-lived (handles one request then exits). Re-run the command.
+- **Port 5000 in use:** change `UPSTOX_REDIRECT_URI` in both `.env` and
+  the Upstox app settings to a free port.
+- **`AUTH FAILED` mid-day:** Upstox sometimes invalidates tokens early
+  (e.g. after a password change). Re-run `python -m src.broker.upstox_login`.
