@@ -25,6 +25,10 @@ Upstox. This is a one-time setup, then a 10-second daily token refresh.
    UPSTOX_REDIRECT_URI=http://localhost:5000/callback
    UPSTOX_ACCESS_TOKEN=
    ```
+4. **Enable MCX (Commodity Derivatives) segment** in your Upstox app's Active
+   Segments page, in addition to NSE Equity Derivatives. Without MCX enabled,
+   commodity option chain fetches return empty and `commodity_emit` /
+   `commodity_proactive` jobs will record `0 emitted; ... no_quote` skips.
 
 ## Daily (every morning before scheduler runs)
 
@@ -56,3 +60,7 @@ re-run the command and the next 5-minute tick will recover.
   the Upstox app settings to a free port.
 - **`AUTH FAILED` mid-day:** Upstox sometimes invalidates tokens early
   (e.g. after a password change). Re-run `python -m src.broker.upstox_login`.
+- **Commodity jobs always show `no_quote`:** check that MCX (Commodity
+  Derivatives) is enabled in your Upstox app's Active Segments. The chain
+  fetcher cannot distinguish "MCX disabled" from "transient network error" —
+  both surface as empty data downstream.
