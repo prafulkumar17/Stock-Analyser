@@ -1,85 +1,62 @@
 """
-NSE option chain client for NIFTY + BankNIFTY index options.
+Index option chain facade for NIFTY + BankNIFTY.
 
-Endpoint: GET https://www.nseindia.com/api/option-chain-indices?symbol=<NIFTY|BANKNIFTY>
-NSE requires browser-style headers (else 401).
-
-Cache: per (underlying, today) — first call hits NSE, subsequent same-day calls
-return cached data. The cache stores the raw response dict.
-
-Failures (401, network errors, malformed) return None / [] — never raise.
+Public interface unchanged from the previous NSE-backed version. Internally
+delegates to src.broker.upstox_client. Maps friendly names ('NIFTY',
+'BANKNIFTY') to Upstox instrument keys, and owns three per-day caches
+(success-only — failures are never cached so they retry on the next call).
 """
-from datetime import date, datetime
+import logging
+from datetime import date
 from typing import Optional
 
-import httpx
+from src.broker.upstox_client import (
+    get_chain_for_expiry, get_spot, get_expiries,
+)
 
 
-NSE_BASE = "https://www.nseindia.com"
-NSE_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (StockBrain/1.0)",
-    "Accept": "application/json",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Referer": "https://www.nseindia.com/option-chain",
+logger = logging.getLogger(__name__)
+
+
+_INSTRUMENT_KEY = {
+    "NIFTY":     "NSE_INDEX|Nifty 50",
+    "BANKNIFTY": "NSE_INDEX|Nifty Bank",
 }
 
-_CACHE: dict[tuple[str, date], dict] = {}
-
-
-def get_chain(underlying: str) -> Optional[dict]:
-    """Fetch the full option chain. Cached per (underlying, today)."""
-    today = date.today()
-    cache_key = (underlying, today)
-    if cache_key in _CACHE:
-        return _CACHE[cache_key]
-
-    try:
-        resp = httpx.get(
-            f"{NSE_BASE}/api/option-chain-indices",
-            params={"symbol": underlying},
-            headers=NSE_HEADERS,
-            timeout=15.0,
-        )
-        if resp.status_code != 200:
-            print(f"[chain_fetcher] {underlying} got status {resp.status_code}")
-            return None
-        data = resp.json()
-    except Exception as e:
-        print(f"[chain_fetcher] {underlying} fetch failed: {e}")
-        return None
-
-    _CACHE[cache_key] = data
-    return data
+# Per-day caches, success-only.
+_SPOT_CACHE:   dict[tuple[str, date], float] = {}
+_EXPIRY_CACHE: dict[tuple[str, date], list[date]] = {}
+_CHAIN_CACHE:  dict[tuple[str, date, date], dict] = {}
 
 
 def get_underlying_spot(underlying: str) -> Optional[float]:
-    """Current spot value of the underlying index."""
-    chain = get_chain(underlying)
-    if not chain:
+    """Current spot value of the underlying index. None on any failure."""
+    instrument = _INSTRUMENT_KEY.get(underlying)
+    if instrument is None:
         return None
-    try:
-        return float(chain["records"]["underlyingValue"])
-    except (KeyError, ValueError, TypeError):
-        return None
+    today = date.today()
+    key = (underlying, today)
+    if key in _SPOT_CACHE:
+        return _SPOT_CACHE[key]
+    spot = get_spot(instrument)
+    if spot is not None:
+        _SPOT_CACHE[key] = spot
+    return spot
 
 
 def get_available_expiries(underlying: str) -> list[date]:
-    """Available expiry dates, sorted ascending. Empty list on failure."""
-    chain = get_chain(underlying)
-    if not chain:
+    """Available expiry dates, sorted ascending. Empty list on any failure."""
+    instrument = _INSTRUMENT_KEY.get(underlying)
+    if instrument is None:
         return []
-    raw = chain.get("records", {}).get("expiryDates", []) or []
-    parsed: list[date] = []
-    for s in raw:
-        # NSE returns expiry in 'YYYY-MM-DD' or sometimes 'DD-MMM-YYYY'
-        try:
-            parsed.append(datetime.strptime(s, "%Y-%m-%d").date())
-        except ValueError:
-            try:
-                parsed.append(datetime.strptime(s, "%d-%b-%Y").date())
-            except ValueError:
-                continue
-    return sorted(parsed)
+    today = date.today()
+    key = (underlying, today)
+    if key in _EXPIRY_CACHE:
+        return _EXPIRY_CACHE[key]
+    expiries = get_expiries(instrument)
+    if expiries:
+        _EXPIRY_CACHE[key] = expiries
+    return expiries
 
 
 def get_option_premium(
@@ -89,28 +66,26 @@ def get_option_premium(
     Last traded price for a specific contract.
     `option_type` is 'CE' or 'PE'. Returns None if contract not in chain.
     """
-    chain = get_chain(underlying)
-    if not chain:
+    instrument = _INSTRUMENT_KEY.get(underlying)
+    if instrument is None:
         return None
-    rows = chain.get("records", {}).get("data", []) or []
-    for row in rows:
-        if row.get("strikePrice") != strike:
-            continue
-        # Match expiry (try both formats)
-        row_expiry_str = row.get("expiryDate", "")
-        try:
-            row_expiry = datetime.strptime(row_expiry_str, "%Y-%m-%d").date()
-        except ValueError:
-            try:
-                row_expiry = datetime.strptime(row_expiry_str, "%d-%b-%Y").date()
-            except ValueError:
-                continue
-        if row_expiry != expiry:
-            continue
-        leg = row.get(option_type)
-        if not leg:
+    today = date.today()
+    cache_key = (underlying, expiry, today)
+    chain = _CHAIN_CACHE.get(cache_key)
+    if chain is None:
+        chain = get_chain_for_expiry(instrument, expiry)
+        if chain is None:
             return None
-        price = leg.get("lastPrice")
+        _CHAIN_CACHE[cache_key] = chain
+
+    rows = chain.get("data", []) or []
+    for row in rows:
+        if float(row.get("strike_price", -1)) != float(strike):
+            continue
+        leg_key = "call_options" if option_type == "CE" else "put_options"
+        leg = row.get(leg_key) or {}
+        market = leg.get("market_data") or {}
+        price = market.get("ltp")
         if price is None:
             return None
         try:

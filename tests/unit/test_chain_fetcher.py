@@ -1,192 +1,246 @@
-"""Tests for the NSE option chain client."""
+"""Tests for the option chain facade. Mocks Upstox under the hood."""
 from datetime import date
 
-import respx
 import httpx
 import pytest
+import respx
 
 from src.options.chain_fetcher import (
-    get_chain, get_underlying_spot, get_available_expiries, get_option_premium,
-    _CACHE,
+    get_underlying_spot, get_available_expiries, get_option_premium,
+    _SPOT_CACHE, _EXPIRY_CACHE, _CHAIN_CACHE,
 )
 
 
-def setup_function():
-    _CACHE.clear()
+@pytest.fixture(autouse=True)
+def _reset_caches_and_token(monkeypatch):
+    _SPOT_CACHE.clear()
+    _EXPIRY_CACHE.clear()
+    _CHAIN_CACHE.clear()
+    monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "test-token")
+    monkeypatch.setenv("UPSTOX_BASE_URL", "https://api.upstox.com")
 
 
-def _fake_chain_response(spot=23042.50, expiries=None, strikes=None):
-    """Build an NSE-shaped chain response."""
-    expiries = expiries or ["2026-05-08", "2026-05-15", "2026-05-29"]
-    strikes = strikes or [
-        {"strike": 23000, "expiry": "2026-05-08", "ce_last": 145.30, "pe_last": 102.50},
-        {"strike": 23000, "expiry": "2026-05-15", "ce_last": 200.10, "pe_last": 150.40},
-        {"strike": 22950, "expiry": "2026-05-08", "ce_last": 165.50, "pe_last": 90.20},
-    ]
+def _spot_response(price=24500.0):
     return {
-        "records": {
-            "underlyingValue": spot,
-            "expiryDates": expiries,
-            "data": [
-                {
-                    "strikePrice": s["strike"],
-                    "expiryDate": s["expiry"],
-                    "CE": {"lastPrice": s["ce_last"], "openInterest": 12500},
-                    "PE": {"lastPrice": s["pe_last"], "openInterest": 9800},
-                }
-                for s in strikes
-            ],
-        }
+        "status": "success",
+        "data": {"NSE_INDEX:Nifty 50": {"last_price": price}},
     }
 
 
-def test_get_chain_returns_data():
-    fixture = _fake_chain_response()
-    with respx.mock(base_url="https://www.nseindia.com") as mock:
-        mock.get("/api/option-chain-indices").mock(
-            return_value=httpx.Response(200, json=fixture)
-        )
-        chain = get_chain("NIFTY")
-    assert chain is not None
-    assert chain["records"]["underlyingValue"] == 23042.50
+def _contract_response(expiries):
+    return {
+        "status": "success",
+        "data": [
+            {"expiry": e, "strike_price": 24500, "instrument_type": "CE"}
+            for e in expiries
+        ],
+    }
 
 
-def test_get_chain_caches_within_same_day():
-    fixture = _fake_chain_response()
-    with respx.mock(base_url="https://www.nseindia.com") as mock:
-        route = mock.get("/api/option-chain-indices").mock(
-            return_value=httpx.Response(200, json=fixture)
+def _chain_response(expiry, strikes):
+    return {
+        "status": "success",
+        "data": [
+            {
+                "expiry": expiry,
+                "strike_price": s["strike"],
+                "underlying_spot_price": 24500.0,
+                "call_options": {"market_data": {"ltp": s["ce_ltp"]}},
+                "put_options":  {"market_data": {"ltp": s["pe_ltp"]}},
+            }
+            for s in strikes
+        ],
+    }
+
+
+# --- get_underlying_spot ---
+
+def test_get_underlying_spot_via_upstox():
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/market-quote/ltp").mock(
+            return_value=httpx.Response(200, json=_spot_response(price=24523.75))
         )
-        get_chain("NIFTY")
-        get_chain("NIFTY")
+        spot = get_underlying_spot("NIFTY")
+    assert spot == 24523.75
+
+
+def test_get_underlying_spot_caches_within_same_day():
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        route = mock.get("/v2/market-quote/ltp").mock(
+            return_value=httpx.Response(200, json=_spot_response())
+        )
+        get_underlying_spot("NIFTY")
+        get_underlying_spot("NIFTY")
     assert route.call_count == 1
 
 
-def test_get_chain_returns_none_on_401():
-    with respx.mock(base_url="https://www.nseindia.com") as mock:
-        mock.get("/api/option-chain-indices").mock(
-            return_value=httpx.Response(401)
+def test_get_underlying_spot_caches_success_only():
+    """A failure must not poison the cache — next call retries."""
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        route = mock.get("/v2/market-quote/ltp").mock(
+            side_effect=[
+                httpx.Response(401),
+                httpx.Response(200, json=_spot_response(price=24600.0)),
+            ]
         )
-        chain = get_chain("NIFTY")
-    assert chain is None
-
-
-def test_get_chain_returns_none_on_network_error():
-    with respx.mock(base_url="https://www.nseindia.com") as mock:
-        mock.get("/api/option-chain-indices").mock(
-            side_effect=httpx.ConnectError("boom")
-        )
-        chain = get_chain("NIFTY")
-    assert chain is None
-
-
-def test_get_underlying_spot():
-    fixture = _fake_chain_response(spot=23100.75)
-    with respx.mock(base_url="https://www.nseindia.com") as mock:
-        mock.get("/api/option-chain-indices").mock(
-            return_value=httpx.Response(200, json=fixture)
-        )
-        spot = get_underlying_spot("NIFTY")
-    assert spot == 23100.75
+        first = get_underlying_spot("NIFTY")
+        second = get_underlying_spot("NIFTY")
+    assert first is None
+    assert second == 24600.0
+    assert route.call_count == 2
 
 
 def test_get_underlying_spot_returns_none_on_failure():
-    with respx.mock(base_url="https://www.nseindia.com") as mock:
-        mock.get("/api/option-chain-indices").mock(
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/market-quote/ltp").mock(
             return_value=httpx.Response(401)
         )
         spot = get_underlying_spot("NIFTY")
     assert spot is None
 
 
-def test_get_available_expiries_returns_sorted_dates():
-    fixture = _fake_chain_response(expiries=["2026-05-29", "2026-05-08", "2026-05-15"])
-    with respx.mock(base_url="https://www.nseindia.com") as mock:
-        mock.get("/api/option-chain-indices").mock(
-            return_value=httpx.Response(200, json=fixture)
+# --- get_available_expiries ---
+
+def test_get_available_expiries_returns_sorted():
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/option/contract").mock(
+            return_value=httpx.Response(200, json=_contract_response(
+                ["2026-05-29", "2026-04-30", "2026-05-08"],
+            ))
         )
         expiries = get_available_expiries("NIFTY")
     assert expiries == [
-        date(2026, 5, 8), date(2026, 5, 15), date(2026, 5, 29),
+        date(2026, 4, 30), date(2026, 5, 8), date(2026, 5, 29),
     ]
 
 
+def test_get_available_expiries_caches_within_same_day():
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        route = mock.get("/v2/option/contract").mock(
+            return_value=httpx.Response(200, json=_contract_response(["2026-04-30"]))
+        )
+        get_available_expiries("NIFTY")
+        get_available_expiries("NIFTY")
+    assert route.call_count == 1
+
+
 def test_get_available_expiries_returns_empty_on_failure():
-    with respx.mock(base_url="https://www.nseindia.com") as mock:
-        mock.get("/api/option-chain-indices").mock(
-            return_value=httpx.Response(401)
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/option/contract").mock(
+            return_value=httpx.Response(503)
         )
         expiries = get_available_expiries("NIFTY")
     assert expiries == []
 
 
-def test_get_option_premium_returns_lastprice():
-    fixture = _fake_chain_response()
-    with respx.mock(base_url="https://www.nseindia.com") as mock:
-        mock.get("/api/option-chain-indices").mock(
-            return_value=httpx.Response(200, json=fixture)
+# --- get_option_premium ---
+
+def test_get_option_premium_returns_ltp():
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/option/chain").mock(
+            return_value=httpx.Response(200, json=_chain_response(
+                "2026-04-30",
+                [{"strike": 24500.0, "ce_ltp": 50.0, "pe_ltp": 60.0}],
+            ))
         )
-        premium = get_option_premium("NIFTY", 23000.0, date(2026, 5, 8), "CE")
-    assert premium == 145.30
+        premium = get_option_premium("NIFTY", 24500.0, date(2026, 4, 30), "CE")
+    assert premium == 50.0
+
+
+def test_get_option_premium_returns_pe_ltp():
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/option/chain").mock(
+            return_value=httpx.Response(200, json=_chain_response(
+                "2026-04-30",
+                [{"strike": 24500.0, "ce_ltp": 50.0, "pe_ltp": 60.0}],
+            ))
+        )
+        premium = get_option_premium("NIFTY", 24500.0, date(2026, 4, 30), "PE")
+    assert premium == 60.0
 
 
 def test_get_option_premium_returns_none_for_missing_strike():
-    fixture = _fake_chain_response()
-    with respx.mock(base_url="https://www.nseindia.com") as mock:
-        mock.get("/api/option-chain-indices").mock(
-            return_value=httpx.Response(200, json=fixture)
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/option/chain").mock(
+            return_value=httpx.Response(200, json=_chain_response(
+                "2026-04-30",
+                [{"strike": 24500.0, "ce_ltp": 50.0, "pe_ltp": 60.0}],
+            ))
         )
-        # 23500 not in fixture
-        premium = get_option_premium("NIFTY", 23500.0, date(2026, 5, 8), "CE")
+        premium = get_option_premium("NIFTY", 25000.0, date(2026, 4, 30), "CE")
     assert premium is None
 
 
-def test_get_option_premium_returns_none_for_missing_expiry():
-    fixture = _fake_chain_response()
-    with respx.mock(base_url="https://www.nseindia.com") as mock:
-        mock.get("/api/option-chain-indices").mock(
+def test_get_option_premium_returns_none_when_ltp_missing():
+    """CE leg present but no 'ltp' key → None (not 0.0)."""
+    fixture = {
+        "status": "success",
+        "data": [
+            {
+                "expiry": "2026-04-30",
+                "strike_price": 24500.0,
+                "underlying_spot_price": 24500.0,
+                "call_options": {"market_data": {}},  # no ltp
+                "put_options":  {"market_data": {"ltp": 60.0}},
+            }
+        ],
+    }
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/option/chain").mock(
             return_value=httpx.Response(200, json=fixture)
         )
-        # 2026-06-15 not in fixture
-        premium = get_option_premium("NIFTY", 23000.0, date(2026, 6, 15), "CE")
+        premium = get_option_premium("NIFTY", 24500.0, date(2026, 4, 30), "CE")
     assert premium is None
 
 
-def test_get_chain_does_not_cache_failures():
-    """A 401 must NOT poison the cache — next call retries."""
-    with respx.mock(base_url="https://www.nseindia.com") as mock:
-        route = mock.get("/api/option-chain-indices").mock(
+def test_get_option_premium_returns_none_on_failure():
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/option/chain").mock(
+            return_value=httpx.Response(401)
+        )
+        premium = get_option_premium("NIFTY", 24500.0, date(2026, 4, 30), "CE")
+    assert premium is None
+
+
+def test_get_option_premium_caches_per_expiry():
+    """Two calls for the same (underlying, expiry) hit Upstox once."""
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        route = mock.get("/v2/option/chain").mock(
+            return_value=httpx.Response(200, json=_chain_response(
+                "2026-04-30",
+                [{"strike": 24500.0, "ce_ltp": 50.0, "pe_ltp": 60.0}],
+            ))
+        )
+        get_option_premium("NIFTY", 24500.0, date(2026, 4, 30), "CE")
+        get_option_premium("NIFTY", 24500.0, date(2026, 4, 30), "PE")
+    assert route.call_count == 1
+
+
+def test_get_option_premium_does_not_cache_failures():
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        route = mock.get("/v2/option/chain").mock(
             side_effect=[
                 httpx.Response(401),
-                httpx.Response(200, json=_fake_chain_response()),
+                httpx.Response(200, json=_chain_response(
+                    "2026-04-30",
+                    [{"strike": 24500.0, "ce_ltp": 50.0, "pe_ltp": 60.0}],
+                )),
             ]
         )
-        first = get_chain("NIFTY")
-        second = get_chain("NIFTY")
+        first = get_option_premium("NIFTY", 24500.0, date(2026, 4, 30), "CE")
+        second = get_option_premium("NIFTY", 24500.0, date(2026, 4, 30), "CE")
     assert first is None
-    assert second is not None      # cache wasn't poisoned
-    assert route.call_count == 2   # both attempts hit network
+    assert second == 50.0
+    assert route.call_count == 2
 
 
-def test_get_option_premium_returns_none_when_lastprice_missing():
-    """CE/PE leg present but no 'lastPrice' key → None (not 0.0)."""
-    fixture = {
-        "records": {
-            "underlyingValue": 23000.0,
-            "expiryDates": ["2026-05-08"],
-            "data": [
-                {
-                    "strikePrice": 23000,
-                    "expiryDate": "2026-05-08",
-                    "CE": {"openInterest": 0},  # no lastPrice
-                    "PE": {"lastPrice": 100.0},
-                }
-            ],
-        }
-    }
-    with respx.mock(base_url="https://www.nseindia.com") as mock:
-        mock.get("/api/option-chain-indices").mock(
-            return_value=httpx.Response(200, json=fixture)
-        )
-        premium = get_option_premium("NIFTY", 23000.0, date(2026, 5, 8), "CE")
+def test_unknown_underlying_returns_none():
+    """Symbols not in _INSTRUMENT_KEY map should return None / [] without HTTP."""
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        # No mock route set → any HTTP call would raise
+        spot = get_underlying_spot("UNKNOWN")
+        expiries = get_available_expiries("UNKNOWN")
+        premium = get_option_premium("UNKNOWN", 100, date(2026, 4, 30), "CE")
+    assert spot is None
+    assert expiries == []
     assert premium is None
