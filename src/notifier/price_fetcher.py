@@ -6,6 +6,7 @@ yfinance and subsequent calls on the same day return the cached value.
 This keeps yfinance traffic minimal for the daily MTM job iterating ~50
 open positions.
 """
+import re
 from datetime import date
 from typing import Optional
 
@@ -13,6 +14,30 @@ import yfinance as yf
 
 
 _CACHE: dict[tuple[str, date], Optional[float]] = {}
+
+# Bare equity-style ticker = ALL CAPS letters/digits/&, no dot/dash/underscore/caret.
+# Examples: INFY, RELIANCE, M&M. NOT: INFY.NS (has dot), MCX_CRUDE (underscore),
+# BANKNIFTY-52000-PE-2026-05-28 (dash), ^NSEI (caret).
+_BARE_INDIAN_EQUITY = re.compile(r"^[A-Z][A-Z0-9&]{0,12}$")
+
+
+def _normalize_ticker(ticker: str) -> str:
+    """
+    Defensive normalization at the price-fetch boundary.
+
+    Bare Indian-equity-shaped tickers like 'INFY' get an '.NS' suffix appended.
+    Without this, yfinance silently resolves 'INFY' to the NYSE ADR (~$22 USD)
+    and the caller treats the USD price as INR. Found 2026-04-29 — a smoke-test
+    BrainCall with ticker='INFY' produced an entry_price of ₹12.25 instead of
+    the actual NSE close near ₹1,500.
+
+    Tickers that already carry an exchange suffix (.NS, .BO), commodity codes
+    (MCX_*), option symbols (with dashes), or indices (^NSEI) pass through
+    unchanged.
+    """
+    if _BARE_INDIAN_EQUITY.match(ticker):
+        return ticker + ".NS"
+    return ticker
 
 
 def get_close_price(ticker: str) -> Optional[float]:
@@ -22,6 +47,7 @@ def get_close_price(ticker: str) -> Optional[float]:
     Cached per (ticker, today_date) — first call on a day fetches from
     yfinance, subsequent calls return the cached value.
     """
+    ticker = _normalize_ticker(ticker)
     today = date.today()
     cache_key = (ticker, today)
     if cache_key in _CACHE:

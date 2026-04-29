@@ -4,7 +4,7 @@ from unittest.mock import patch, MagicMock
 
 import pandas as pd
 
-from src.notifier.price_fetcher import get_close_price, _CACHE
+from src.notifier.price_fetcher import get_close_price, _CACHE, _normalize_ticker
 
 
 def setup_function():
@@ -51,3 +51,41 @@ def test_get_close_price_returns_none_on_exception():
                side_effect=RuntimeError("network down")):
         price = get_close_price("IGL.NS")
     assert price is None
+
+
+# --- _normalize_ticker -------------------------------------------------------
+
+def test_normalize_ticker_bare_equity_gets_ns_suffix():
+    """Bare 'INFY' was hitting the NYSE ADR — must rewrite to '.NS'."""
+    assert _normalize_ticker("INFY") == "INFY.NS"
+    assert _normalize_ticker("RELIANCE") == "RELIANCE.NS"
+
+
+def test_normalize_ticker_already_suffixed_passes_through():
+    assert _normalize_ticker("INFY.NS") == "INFY.NS"
+    assert _normalize_ticker("TATASTEEL.BO") == "TATASTEEL.BO"
+
+
+def test_normalize_ticker_mcx_passes_through():
+    assert _normalize_ticker("MCX_CRUDE") == "MCX_CRUDE"
+    assert _normalize_ticker("MCX_GOLD") == "MCX_GOLD"
+
+
+def test_normalize_ticker_option_symbol_passes_through():
+    assert (_normalize_ticker("BANKNIFTY-52000-PE-2026-05-28")
+            == "BANKNIFTY-52000-PE-2026-05-28")
+
+
+def test_normalize_ticker_index_caret_passes_through():
+    assert _normalize_ticker("^NSEI") == "^NSEI"
+
+
+def test_get_close_price_normalizes_before_fetch():
+    """get_close_price('INFY') must call yfinance with 'INFY.NS', not 'INFY'."""
+    fake_ticker = MagicMock()
+    fake_ticker.history.return_value = _fake_history(1500.0)
+    with patch("src.notifier.price_fetcher.yf.Ticker",
+               return_value=fake_ticker) as mock_yf:
+        price = get_close_price("INFY")
+    mock_yf.assert_called_once_with("INFY.NS")
+    assert price == 1500.0
