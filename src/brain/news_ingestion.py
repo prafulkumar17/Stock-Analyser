@@ -101,6 +101,15 @@ def fetch_gdelt(
     }
     try:
         resp = httpx.get(GDELT_URL, params=params, timeout=15.0)
+        if resp.status_code == 429:
+            # GDELT throttles with a plain-text 429 body, not JSON. Don't crash —
+            # the next news_poll will retry naturally.
+            print(f"[news_ingestion] GDELT rate-limited (429): {resp.text[:120]}")
+            return []
+        if resp.status_code != 200:
+            print(f"[news_ingestion] GDELT non-200 ({resp.status_code}): "
+                  f"{resp.text[:120]}")
+            return []
         data = json.loads(resp.text)
     except Exception as e:
         print(f"[news_ingestion] GDELT fetch failed: {e}")
@@ -141,7 +150,15 @@ def fetch_nse_filings() -> list[Article]:
     NSE requires browser-like headers; without them the API returns 401.
     """
     try:
-        resp = httpx.get(NSE_FILINGS_URL, headers=NSE_HEADERS, timeout=15.0)
+        # NSE requires `index=equities` — without it the endpoint returns
+        # text/html "Missing index" instead of JSON.
+        resp = httpx.get(NSE_FILINGS_URL,
+                         params={"index": "equities"},
+                         headers=NSE_HEADERS, timeout=15.0)
+        if resp.status_code != 200:
+            print(f"[news_ingestion] NSE filings non-200 ({resp.status_code}): "
+                  f"{resp.text[:120]}")
+            return []
         data = json.loads(resp.text)
     except Exception as e:
         print(f"[news_ingestion] NSE filings fetch failed: {e}")
@@ -153,8 +170,13 @@ def fetch_nse_filings() -> list[Article]:
     out: list[Article] = []
     for item in data:
         symbol = item.get("symbol", "")
-        subject = item.get("subject", "")
-        desc = item.get("desc", "")
+        # NSE field shape (verified live 2026-04-29):
+        #   desc          → short subject ("Copy of Newspaper Publication")
+        #   attchmntText  → longer body ("Vardhman Special Steels Limited has informed...")
+        # The previous mapping looked for a non-existent "subject" field and dropped
+        # every row silently.
+        subject = item.get("desc", "")
+        body = item.get("attchmntText", "")
         url = item.get("attchmntFile", "")
         if not symbol or not subject:
             continue
@@ -165,7 +187,7 @@ def fetch_nse_filings() -> list[Article]:
             title=title,
             url=url,
             published_at=item.get("an_dt", ""),
-            summary=desc,
+            summary=body,
         ))
     return out
 
