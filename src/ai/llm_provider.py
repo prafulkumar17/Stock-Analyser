@@ -1,6 +1,8 @@
 """
 LLM Provider — configures and provides LLM instances for agents.
-Primary: Google Gemini (gemini-2.0-flash) | Fallback: Groq (DeepSeek)
+Primary: Google Gemini (gemini-2.5-flash-lite) | Fallback: Groq (DeepSeek)
+Note: gemini-2.5-flash free tier is only 20 RPD; the brain runs many calls per
+article so we default to flash-lite which has ~1500 RPD on free tier.
 """
 import os
 from dotenv import load_dotenv
@@ -12,7 +14,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 
 
-def get_llm(model: str = "gemini-2.0-flash", temperature: float = 0.3):
+def get_llm(model: str = "gemini-2.5-flash-lite", temperature: float = 0.3):
     """
     Returns the primary LLM instance (Gemini).
     Falls back to Groq/DeepSeek if Gemini key is not available.
