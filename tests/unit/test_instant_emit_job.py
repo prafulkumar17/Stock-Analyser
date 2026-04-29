@@ -229,3 +229,146 @@ def test_instant_emit_records_no_price_in_summary(in_memory_db, monkeypatch):
     # Good ticker still got opened
     assert in_memory_db.query(PaperTrade).filter_by(ticker="TCS.NS").count() == 1
     assert in_memory_db.query(PaperTrade).filter_by(ticker="MCX_CRUDE").count() == 0
+
+
+# ===== Soft-notify path =====
+
+def _capture_emails(monkeypatch):
+    """Re-patch send_html_email (autouse no-op) with a capture function."""
+    captured: list[dict] = []
+
+    def fake(subject, html, text):
+        captured.append({"subject": subject, "html": html, "text": text})
+
+    monkeypatch.setattr("src.notifier.jobs.send_html_email", fake)
+    return captured
+
+
+def test_soft_notify_fires_for_t1_news_only_high_conviction(
+    in_memory_db, monkeypatch,
+):
+    """T1 News-only conv >= 0.80 → [BRAIN-soft] email + soft_call EmailLog."""
+    _seed_call(in_memory_db, "c-soft", tier=1, conflict="News-only",
+               conviction=0.85, ticker="RELIANCE.NS")
+
+    captured = _capture_emails(monkeypatch)
+    monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda t: 1500.0)
+
+    instant_emit_job()
+
+    assert len(captured) == 1
+    assert captured[0]["subject"].startswith("[BRAIN-soft]")
+    assert "RELIANCE.NS" in captured[0]["subject"]
+
+    log = in_memory_db.query(EmailLog).filter_by(
+        related_call_id="c-soft").one()
+    assert log.email_type == "soft_call"
+    assert log.status == "sent"
+
+
+def test_soft_notify_fires_for_mcx_even_when_no_price(
+    in_memory_db, monkeypatch,
+):
+    """MCX_CRUDE has no yfinance price → no trade opens, but the soft email
+    must still go out so the user sees the brain's high-conviction view.
+    This was the user's exact 2026-04-29 pain point."""
+    _seed_call(in_memory_db, "c-mcx", tier=1, conflict="News-only",
+               conviction=0.80, ticker="MCX_CRUDE")
+
+    captured = _capture_emails(monkeypatch)
+    monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda t: None)
+
+    instant_emit_job()
+
+    # Email went out
+    assert len(captured) == 1
+    assert "[BRAIN-soft]" in captured[0]["subject"]
+    assert "MCX_CRUDE" in captured[0]["subject"]
+    # No paper trade opened (no price)
+    assert in_memory_db.query(PaperTrade).filter_by(ticker="MCX_CRUDE").count() == 0
+
+
+def test_soft_notify_does_not_fire_for_low_conviction(in_memory_db, monkeypatch):
+    """T1 News-only conv 0.79 is below the 0.80 soft threshold → no email."""
+    _seed_call(in_memory_db, "c-low", tier=1, conflict="News-only",
+               conviction=0.79, ticker="RELIANCE.NS")
+
+    captured = _capture_emails(monkeypatch)
+    monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda t: 1500.0)
+
+    instant_emit_job()
+
+    assert captured == []
+    assert in_memory_db.query(EmailLog).filter_by(
+        related_call_id="c-low").count() == 0
+
+
+def test_soft_notify_does_not_fire_for_tier_2(in_memory_db, monkeypatch):
+    """Soft requires tier 1; tier 2 stays silent regardless of conviction."""
+    _seed_call(in_memory_db, "c-t2", tier=2, conflict="News-only",
+               conviction=0.95, ticker="RELIANCE.NS")
+
+    captured = _capture_emails(monkeypatch)
+    monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda t: 1500.0)
+
+    instant_emit_job()
+
+    assert captured == []
+
+
+def test_soft_notify_does_not_fire_for_confirmed(in_memory_db, monkeypatch):
+    """Confirmed calls go through the strict [BRAIN] path, not soft."""
+    _seed_call(in_memory_db, "c-confirmed", tier=1, conflict="Confirmed",
+               conviction=0.85, ticker="RELIANCE.NS")
+
+    captured = _capture_emails(monkeypatch)
+    monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda t: 1500.0)
+
+    instant_emit_job()
+
+    # Strict path fired (one email, [BRAIN] prefix), soft did not
+    assert len(captured) == 1
+    assert captured[0]["subject"].startswith("[BRAIN] ")  # not [BRAIN-soft]
+    log = in_memory_db.query(EmailLog).filter_by(
+        related_call_id="c-confirmed").one()
+    assert log.email_type == "instant_call"
+
+
+def test_soft_notify_idempotent_across_runs(in_memory_db, monkeypatch):
+    """Second run on the same call sends no second soft email."""
+    _seed_call(in_memory_db, "c-soft", tier=1, conflict="News-only",
+               conviction=0.85, ticker="RELIANCE.NS")
+
+    captured = _capture_emails(monkeypatch)
+    monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda t: 1500.0)
+
+    instant_emit_job()
+    instant_emit_job()  # second run
+
+    assert len(captured) == 1
+    assert in_memory_db.query(EmailLog).filter_by(
+        related_call_id="c-soft", email_type="soft_call").count() == 1
+
+
+def test_soft_notify_run_summary_records_count(in_memory_db, monkeypatch):
+    _seed_call(in_memory_db, "c-soft1", tier=1, conflict="News-only",
+               conviction=0.85, ticker="RELIANCE.NS")
+    _seed_call(in_memory_db, "c-soft2", tier=1, conflict="News-only",
+               conviction=0.81, ticker="HDFCBANK.NS")
+
+    _capture_emails(monkeypatch)
+    monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda t: 1500.0)
+
+    instant_emit_job()
+
+    last_run = (in_memory_db.query(SchedulerJobRun)
+                .filter_by(job_name="instant_emit")
+                .order_by(SchedulerJobRun.started_at.desc()).first())
+    assert "2 soft emails sent" in (last_run.summary or "")

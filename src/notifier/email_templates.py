@@ -39,11 +39,18 @@ def _direction_emoji(direction: str) -> str:
 
 # ============== INSTANT CALL EMAIL ==============
 
-def render_instant_call_email(call: BrainCall) -> tuple[str, str, str]:
-    """Build (subject, html_body, text_body) for an instant call notification."""
+def render_instant_call_email(
+    call: BrainCall, prefix: str = "[BRAIN]",
+) -> tuple[str, str, str]:
+    """Build (subject, html_body, text_body) for an instant call notification.
+
+    ``prefix`` lets the caller distinguish notification tiers in the inbox:
+    "[BRAIN]" for the strict path (T1/Confirmed/conv>=0.75) and "[BRAIN-soft]"
+    for the lower-confidence soft-notify path (T1/News-only/conv>=0.80).
+    """
     tier_str = f"T{call.tier_depth}"
     subject = (
-        f"[BRAIN] {tier_str}/{call.tier_conflict} {call.direction} "
+        f"{prefix} {tier_str}/{call.tier_conflict} {call.direction} "
         f"{call.ticker} · {call.conviction:.2f} conv · {call.sector or 'Other'}"
     )
 

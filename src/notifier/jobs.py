@@ -31,6 +31,13 @@ logger = logging.getLogger(__name__)
 INSTANT_EMAIL_MIN_CONVICTION = float(
     os.getenv("INSTANT_EMAIL_MIN_CONVICTION", "0.75")
 )
+# Soft-notify path: T1 News-only signals where the brain is confident but the
+# decision_agent's technicals don't agree. User opted in 2026-04-29 after
+# noticing high-conviction calls (e.g. MCX_CRUDE BUY 0.80 from UAE/OPEC+ news)
+# were going silent because they didn't meet the strict Confirmed bar.
+INSTANT_EMAIL_SOFT_MIN_CONVICTION = float(
+    os.getenv("INSTANT_EMAIL_SOFT_MIN_CONVICTION", "0.80")
+)
 
 LEDGER_PATH = os.getenv("LEDGER_PATH", "./ledger.xlsx")
 
@@ -42,9 +49,27 @@ def _is_instant_criteria(call: BrainCall) -> bool:
             and (call.conviction or 0.0) >= INSTANT_EMAIL_MIN_CONVICTION)
 
 
+def _is_soft_notify_criteria(call: BrainCall) -> bool:
+    """Tier-1 News-only signals above the soft threshold.
+
+    Mutually exclusive with _is_instant_criteria (Confirmed vs News-only).
+    No asset_class filter — commodity/MCX signals also flow here so the user
+    sees the brain's view even when the paper-trade pipeline can't price them.
+    """
+    return (call.tier_depth == 1
+            and call.tier_conflict == "News-only"
+            and (call.conviction or 0.0) >= INSTANT_EMAIL_SOFT_MIN_CONVICTION)
+
+
 def _already_emailed(db, call_id: str) -> bool:
     return db.query(EmailLog).filter_by(
         email_type="instant_call", related_call_id=call_id, status="sent",
+    ).first() is not None
+
+
+def _already_soft_emailed(db, call_id: str) -> bool:
+    return db.query(EmailLog).filter_by(
+        email_type="soft_call", related_call_id=call_id, status="sent",
     ).first() is not None
 
 
@@ -62,6 +87,7 @@ def instant_emit_job():
 
     opened = 0
     emails_sent = 0
+    soft_emails_sent = 0
     skipped_cap = 0
     skipped_no_price = 0
     try:
@@ -80,6 +106,36 @@ def instant_emit_job():
 
         for call in new_calls:
             try:
+                # Soft notify FIRST — fires regardless of whether the trade
+                # opens. Decoupled from the trade-lifecycle so the user still
+                # sees high-conviction News-only signals when the price layer
+                # can't resolve the ticker (MCX/commodity calls today, until
+                # task #136 wires Upstox spot pricing).
+                if (_is_soft_notify_criteria(call)
+                        and not _already_soft_emailed(db, call.call_id)):
+                    try:
+                        subject, html, text = render_instant_call_email(
+                            call, prefix="[BRAIN-soft]")
+                        send_html_email(subject, html, text)
+                        db.add(EmailLog(
+                            email_type="soft_call",
+                            recipient=os.getenv("EMAIL_RECIPIENT", ""),
+                            subject=subject, related_call_id=call.call_id,
+                            status="sent",
+                        ))
+                        db.commit()
+                        soft_emails_sent += 1
+                    except Exception as e:
+                        logger.exception(
+                            f"soft email failed for {call.call_id}")
+                        db.add(EmailLog(
+                            email_type="soft_call",
+                            recipient=os.getenv("EMAIL_RECIPIENT", ""),
+                            subject="(failed)", related_call_id=call.call_id,
+                            status="error", error=str(e),
+                        ))
+                        db.commit()
+
                 price = get_close_price(call.ticker)
                 if price is None or price <= 0:
                     # Surface the drop in the run summary so MCX/commodity calls
@@ -140,7 +196,9 @@ def instant_emit_job():
                 logger.exception(f"instant_emit per-call failure {call.call_id}: {e}")
 
         run.status = "success"
-        run.summary = (f"{opened} trades opened, {emails_sent} emails sent, "
+        run.summary = (f"{opened} trades opened, "
+                       f"{emails_sent} emails sent, "
+                       f"{soft_emails_sent} soft emails sent, "
                        f"{skipped_cap} cap_exceeded, "
                        f"{skipped_no_price} no_price")
     except Exception as e:
