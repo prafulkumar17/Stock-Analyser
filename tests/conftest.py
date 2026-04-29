@@ -11,6 +11,31 @@ from sqlalchemy.pool import StaticPool
 from src.data.database import Base
 
 
+@pytest.fixture(autouse=True)
+def _block_real_emails(monkeypatch):
+    """Hard guarantee: no test ever sends a real Gmail SMTP message.
+
+    Found 2026-04-29 — tests/integration/test_phase4c_e2e.py seeds 60
+    high-conviction equity BrainCalls and runs instant_emit_job; without
+    a local mock, every call met _is_instant_criteria and dispatched a
+    real email through the production Gmail account, ~60 emails per run.
+    Per-test mocks are easy to forget, so guard at the conftest level.
+
+    Patches both bindings:
+      - src.notifier.email_sender.send_html_email (the source)
+      - src.notifier.jobs.send_html_email (the binding inside jobs.py,
+        imported at module load — patching the source alone misses it)
+
+    Tests that want to verify email content can re-patch with their own
+    capture function inside the test body; that overrides this no-op
+    because monkeypatch is LIFO-restored.
+    """
+    monkeypatch.setattr("src.notifier.email_sender.send_html_email",
+                        lambda *a, **k: None)
+    monkeypatch.setattr("src.notifier.jobs.send_html_email",
+                        lambda *a, **k: None)
+
+
 class _NoCloseSession(Session):
     """Session subclass that turns close() into a no-op.
 

@@ -203,3 +203,29 @@ def test_instant_emit_skips_when_equity_cap_exceeded(in_memory_db, monkeypatch):
                 .order_by(SchedulerJobRun.started_at.desc()).first())
     assert "cap_exceeded" in (last_run.summary or "")
     assert "1 cap_exceeded" in (last_run.summary or "")
+
+
+def test_instant_emit_records_no_price_in_summary(in_memory_db, monkeypatch):
+    """MCX/commodity/unknown tickers (yfinance returns None) must surface as
+    `no_price` count in the run summary — they were silently dropping signals."""
+    _seed_call(in_memory_db, "c-mcx", tier=1, conflict="Confirmed",
+               conviction=0.85, ticker="MCX_CRUDE")
+    _seed_call(in_memory_db, "c-good", tier=2, conflict="News-only",
+               conviction=0.6, ticker="TCS.NS")
+
+    def fake_price(ticker):
+        return None if ticker == "MCX_CRUDE" else 100.0
+
+    monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", fake_price)
+    monkeypatch.setattr("src.notifier.jobs.send_html_email", lambda *a, **k: None)
+
+    instant_emit_job()
+
+    last_run = (in_memory_db.query(SchedulerJobRun)
+                .filter_by(job_name="instant_emit")
+                .order_by(SchedulerJobRun.started_at.desc()).first())
+    assert "1 no_price" in (last_run.summary or "")
+    # Good ticker still got opened
+    assert in_memory_db.query(PaperTrade).filter_by(ticker="TCS.NS").count() == 1
+    assert in_memory_db.query(PaperTrade).filter_by(ticker="MCX_CRUDE").count() == 0

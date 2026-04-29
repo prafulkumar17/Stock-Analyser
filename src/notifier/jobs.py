@@ -63,6 +63,7 @@ def instant_emit_job():
     opened = 0
     emails_sent = 0
     skipped_cap = 0
+    skipped_no_price = 0
     try:
         # Find calls that don't yet have a paper_trade.
         # NOTE: outerjoin (not "since last run"): cap-blocked calls remain
@@ -81,7 +82,14 @@ def instant_emit_job():
             try:
                 price = get_close_price(call.ticker)
                 if price is None or price <= 0:
-                    logger.warning(f"no price for {call.ticker}; skipping")
+                    # Surface the drop in the run summary so MCX/commodity calls
+                    # (which yfinance can't price) and any other unresolvable
+                    # tickers don't disappear into log files unnoticed.
+                    skipped_no_price += 1
+                    logger.warning(
+                        "[instant_emit] no price for %s (call %s); dropping signal",
+                        call.ticker, call.call_id,
+                    )
                     continue
 
                 # If REVERSE, close any open BUY/SELL trade on the same ticker.
@@ -133,7 +141,8 @@ def instant_emit_job():
 
         run.status = "success"
         run.summary = (f"{opened} trades opened, {emails_sent} emails sent, "
-                       f"{skipped_cap} cap_exceeded")
+                       f"{skipped_cap} cap_exceeded, "
+                       f"{skipped_no_price} no_price")
     except Exception as e:
         run.status = "error"
         run.error = str(e)
