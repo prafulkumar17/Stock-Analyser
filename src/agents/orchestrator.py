@@ -111,7 +111,7 @@ def research_node(state: AnalysisState) -> dict:
     decision_type = decision.get("decision", "HOLD")
 
     if decision_type in ("BUY", "SELL"):
-        print(f"\n  📊 Running Moneycontrol research for {decision_type} recommendation...")
+        print(f"\n  [research] Running Moneycontrol research for {decision_type} recommendation...")
         try:
             result = run_research(
                 ticker=state["ticker"],
@@ -123,7 +123,7 @@ def research_node(state: AnalysisState) -> dict:
             print(f"  Research failed: {e}")
             return {"research_result": {"research_summary": f"Research unavailable: {e}"}}
     else:
-        print(f"\n  ⏭️  Skipping research (decision is {decision_type})")
+        print(f"\n  [research] Skipping (decision is {decision_type})")
         return {"research_result": None}
 
 
