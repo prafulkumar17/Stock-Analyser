@@ -1,28 +1,31 @@
 """
-Per-asset validator — wraps src.agents.orchestrator.run_analysis() with a 4h cache.
-
-The wrapped pipeline gives fundamental + technical + trend + decision in ~4 LLM calls.
-The cache keeps re-runs cheap when the same ticker recurs across many news items.
+Per-asset validator — wraps src.agents.orchestrator.run_analysis() (equities)
+or src.agents.commodity.orchestrator.run_commodity_analysis() (MCX symbols)
+with a 4h cache.
 """
 import json
 from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from src.agents.commodity.orchestrator import run_commodity_analysis
 from src.agents.orchestrator import run_analysis
 from src.brain.schemas import PerAssetSnapshot
 from src.data.database import PerAssetSnapshotCache
+from src.universe_data import load_mcx_universe
 
 
 CACHE_TTL_HOURS = 4
 
 
-def raw_to_snapshot(raw: dict) -> PerAssetSnapshot:
-    """Map run_analysis() output → PerAssetSnapshot.
+def _is_mcx_ticker(ticker: str) -> bool:
+    upper = ticker.upper()
+    if upper.startswith("MCX_"):
+        return True
+    return upper in load_mcx_universe().keys()
 
-    Pass-through includes the existing decision_agent's pre-computed entry/stop/target
-    levels, so the brain does not have to reinvent that logic.
-    """
+
+def raw_to_snapshot(raw: dict) -> PerAssetSnapshot:
     fund = raw.get("fundamental", {}) or {}
     tech = raw.get("technical", {}) or {}
     rec = raw.get("recommendation", {}) or {}
@@ -48,29 +51,38 @@ def raw_to_snapshot(raw: dict) -> PerAssetSnapshot:
     )
 
 
+def _cache_key(ticker: str) -> str:
+    upper = ticker.upper()
+    if upper.startswith("MCX_"):
+        return upper
+    if upper in load_mcx_universe().keys():
+        return f"MCX_{upper}"
+    return ticker
+
+
 def get_snapshot(ticker: str, db: Session) -> PerAssetSnapshot:
-    """
-    Return a fresh-or-cached PerAssetSnapshot for the given ticker.
-    Cache TTL is 4 hours.
-    """
     cutoff = datetime.utcnow() - timedelta(hours=CACHE_TTL_HOURS)
+    key = _cache_key(ticker)
     cached = (db.query(PerAssetSnapshotCache)
-                .filter(PerAssetSnapshotCache.ticker == ticker,
+                .filter(PerAssetSnapshotCache.ticker == key,
                         PerAssetSnapshotCache.as_of >= cutoff)
                 .first())
     if cached is not None:
         raw = json.loads(cached.snapshot_json)
         return raw_to_snapshot(raw)
 
-    raw = run_analysis(ticker)
-    # Upsert cache
-    existing = db.query(PerAssetSnapshotCache).filter_by(ticker=ticker).first()
+    if _is_mcx_ticker(ticker):
+        raw = run_commodity_analysis(ticker)
+    else:
+        raw = run_analysis(ticker)
+
+    existing = db.query(PerAssetSnapshotCache).filter_by(ticker=key).first()
     if existing:
         existing.snapshot_json = json.dumps(raw, default=str)
         existing.as_of = datetime.utcnow()
     else:
         db.add(PerAssetSnapshotCache(
-            ticker=ticker,
+            ticker=key,
             snapshot_json=json.dumps(raw, default=str),
             as_of=datetime.utcnow(),
         ))
