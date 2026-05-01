@@ -1,0 +1,798 @@
+﻿{
+    "estimatedComplexity":  "moderate",
+    "description":  "Stock Research AI is a FastAPI-based multi-agent platform that delivers institutional-grade equity research reports for Indian NSE/BSE stocks and commodities, powered by LangGraph and Google Gemini.",
+    "importMap":  {
+                      "src/scheduler/jobs.py":  [
+
+                                                ],
+                      "src/brain/call_emitter.py":  [
+
+                                                    ],
+                      "src/scheduler/scheduler.py":  [
+
+                                                     ],
+                      "src/agents/fundamental_agent.py":  [
+
+                                                          ],
+                      "src/scheduler/__init__.py":  [
+
+                                                    ],
+                      "src/brain/memory.py":  [
+
+                                              ],
+                      "src/brain/rate_limiter.py":  [
+
+                                                    ],
+                      "src/brain/news_ingestion.py":  [
+
+                                                      ],
+                      "src/agents/decision_agent.py":  [
+
+                                                       ],
+                      "src/agents/technical_agent.py":  [
+
+                                                        ],
+                      "src/mf/scanner.py":  [
+
+                                            ],
+                      "src/brain/universe_data/nifty500.json":  [
+
+                                                                ],
+                      "src/agents/market_scanner.py":  [
+
+                                                       ],
+                      "src/brain/universe_data/__init__.py":  [
+
+                                                              ],
+                      "src/brain/reverse_trigger.py":  [
+
+                                                       ],
+                      "src/api/analysis_routes.py":  [
+
+                                                     ],
+                      "src/scheduler/sectors.py":  [
+
+                                                   ],
+                      "src/analysis/trend_analysis.py":  [
+
+                                                         ],
+                      "src/ledger/__init__.py":  [
+
+                                                 ],
+                      "src/__init__.py":  [
+
+                                          ],
+                      "src/agents/trend_agent.py":  [
+
+                                                    ],
+                      "src/services/moneycontrol_service.py":  [
+
+                                                               ],
+                      "SALES_SHEET.md":  [
+
+                                         ],
+                      "src/agents/news_agent.py":  [
+
+                                                   ],
+                      "LANDING_HERO.md":  [
+
+                                          ],
+                      "src/brain/__init__.py":  [
+
+                                                ],
+                      "src/scheduler/worker.py":  [
+
+                                                  ],
+                      "src/mf/universe_data/__init__.py":  [
+
+                                                           ],
+                      "src/notifier/email_sender.py":  [
+
+                                                       ],
+                      "src/api/stock_routes.py":  [
+
+                                                  ],
+                      "src/options/ledger_helpers.py":  [
+
+                                                        ],
+                      "src/scheduler/routes.py":  [
+
+                                                  ],
+                      "src/mf/nav_fetcher.py":  [
+
+                                                ],
+                      "src/main.py":  [
+
+                                      ],
+                      "src/ledger/allocation_guard.py":  [
+
+                                                         ],
+                      "PRODUCT.md":  [
+
+                                     ],
+                      "src/analysis/technical_indicators.py":  [
+
+                                                               ],
+                      "src/data/schemas.py":  [
+
+                                              ],
+                      "pytest.ini":  [
+
+                                     ],
+                      "src/agents/research_agent.py":  [
+
+                                                       ],
+                      "src/options/commodity_job.py":  [
+
+                                                       ],
+                      "src/brain/schemas.py":  [
+
+                                               ],
+                      "src/services/market_data_service.py":  [
+
+                                                              ],
+                      "src/notifier/ledger.py":  [
+
+                                                 ],
+                      "src/broker/upstox_client.py":  [
+
+                                                      ],
+                      "src/ai/__init__.py":  [
+
+                                             ],
+                      "src/brain/cli.py":  [
+
+                                           ],
+                      "src/brain/universe.py":  [
+
+                                                ],
+                      "src/agents/orchestrator.py":  [
+
+                                                     ],
+                      "src/data/database.py":  [
+
+                                               ],
+                      "src/notifier/ledger_writer.py":  [
+
+                                                        ],
+                      "src/services/fundamentals_service.py":  [
+
+                                                               ],
+                      "src/options/chain_fetcher.py":  [
+
+                                                       ],
+                      "src/mf/universe_data/mf_universe.json":  [
+
+                                                                ],
+                      "src/mf/job.py":  [
+
+                                        ],
+                      "src/services/news_service.py":  [
+
+                                                       ],
+                      "src/brain/orchestrator.py":  [
+
+                                                    ],
+                      "src/api/__init__.py":  [
+
+                                              ],
+                      "src/analysis/__init__.py":  [
+
+                                                   ],
+                      "src/options/proactive_job.py":  [
+
+                                                       ],
+                      "src/notifier/__init__.py":  [
+
+                                                   ],
+                      "src/data/__init__.py":  [
+
+                                               ],
+                      "src/brain/conflict_classifier.py":  [
+
+                                                           ],
+                      "src/brain/universe_data/sectors.json":  [
+
+                                                               ],
+                      "src/brain/ripple_expander.py":  [
+
+                                                       ],
+                      "src/agents/__init__.py":  [
+
+                                                 ],
+                      "requirements.txt":  [
+
+                                           ],
+                      "src/brain/universe_data/mcx_commodities.json":  [
+
+                                                                       ],
+                      "src/mf/__init__.py":  [
+
+                                             ],
+                      "send_ledger.py":  [
+
+                                         ],
+                      "src/utils/__init__.py":  [
+
+                                                ],
+                      "src/options/__init__.py":  [
+
+                                                  ],
+                      "src/services/__init__.py":  [
+
+                                                   ],
+                      "src/options/translation_job.py":  [
+
+                                                         ],
+                      "src/data/vector_store.py":  [
+
+                                                   ],
+                      "src/notifier/email_templates.py":  [
+
+                                                          ],
+                      "src/ai/llm_provider.py":  [
+
+                                                 ],
+                      "src/options/strike_picker.py":  [
+
+                                                       ],
+                      "top_securities.md":  [
+
+                                            ],
+                      "src/notifier/price_fetcher.py":  [
+
+                                                        ],
+                      "src/notifier/jobs.py":  [
+
+                                               ],
+                      "src/brain/per_asset_validator.py":  [
+
+                                                           ],
+                      "src/broker/upstox_login.py":  [
+
+                                                     ],
+                      "src/mf/universe.py":  [
+
+                                             ],
+                      "src/broker/__init__.py":  [
+
+                                                 ]
+                  },
+    "languages":  [
+                      "config",
+                      "json",
+                      "markdown",
+                      "python"
+                  ],
+    "filteredByIgnore":  129,
+    "frameworks":  [
+                       "APScheduler",
+                       "ChromaDB",
+                       "FastAPI",
+                       "Google Gemini",
+                       "Hypothesis",
+                       "LangChain",
+                       "LangChain Google GenAI",
+                       "LangGraph",
+                       "Pydantic",
+                       "SQLAlchemy",
+                       "Sentence Transformers",
+                       "Uvicorn",
+                       "pytest",
+                       "yfinance"
+                   ],
+    "name":  "Stock-Analyser",
+    "files":  [
+                  {
+                      "path":  "LANDING_HERO.md",
+                      "language":  "markdown",
+                      "fileCategory":  "docs",
+                      "sizeLines":  245
+                  },
+                  {
+                      "path":  "PRODUCT.md",
+                      "language":  "markdown",
+                      "fileCategory":  "docs",
+                      "sizeLines":  228
+                  },
+                  {
+                      "path":  "pytest.ini",
+                      "language":  "config",
+                      "fileCategory":  "config",
+                      "sizeLines":  10
+                  },
+                  {
+                      "path":  "requirements.txt",
+                      "language":  "config",
+                      "fileCategory":  "config",
+                      "sizeLines":  61
+                  },
+                  {
+                      "path":  "SALES_SHEET.md",
+                      "language":  "markdown",
+                      "fileCategory":  "docs",
+                      "sizeLines":  72
+                  },
+                  {
+                      "path":  "send_ledger.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  38
+                  },
+                  {
+                      "path":  "src/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/agents/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  5
+                  },
+                  {
+                      "path":  "src/agents/decision_agent.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  190
+                  },
+                  {
+                      "path":  "src/agents/fundamental_agent.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  134
+                  },
+                  {
+                      "path":  "src/agents/market_scanner.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  121
+                  },
+                  {
+                      "path":  "src/agents/news_agent.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  155
+                  },
+                  {
+                      "path":  "src/agents/orchestrator.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  309
+                  },
+                  {
+                      "path":  "src/agents/research_agent.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  231
+                  },
+                  {
+                      "path":  "src/agents/technical_agent.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  134
+                  },
+                  {
+                      "path":  "src/agents/trend_agent.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  70
+                  },
+                  {
+                      "path":  "src/ai/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/ai/llm_provider.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  69
+                  },
+                  {
+                      "path":  "src/analysis/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/analysis/technical_indicators.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  144
+                  },
+                  {
+                      "path":  "src/analysis/trend_analysis.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  109
+                  },
+                  {
+                      "path":  "src/api/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/api/analysis_routes.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  99
+                  },
+                  {
+                      "path":  "src/api/stock_routes.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  127
+                  },
+                  {
+                      "path":  "src/brain/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/brain/call_emitter.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  61
+                  },
+                  {
+                      "path":  "src/brain/cli.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  41
+                  },
+                  {
+                      "path":  "src/brain/conflict_classifier.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  43
+                  },
+                  {
+                      "path":  "src/brain/memory.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  75
+                  },
+                  {
+                      "path":  "src/brain/news_ingestion.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  222
+                  },
+                  {
+                      "path":  "src/brain/orchestrator.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  226
+                  },
+                  {
+                      "path":  "src/brain/per_asset_validator.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  78
+                  },
+                  {
+                      "path":  "src/brain/rate_limiter.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  77
+                  },
+                  {
+                      "path":  "src/brain/reverse_trigger.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  78
+                  },
+                  {
+                      "path":  "src/brain/ripple_expander.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  173
+                  },
+                  {
+                      "path":  "src/brain/schemas.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  120
+                  },
+                  {
+                      "path":  "src/brain/universe_data/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/brain/universe_data/mcx_commodities.json",
+                      "language":  "json",
+                      "fileCategory":  "config",
+                      "sizeLines":  14
+                  },
+                  {
+                      "path":  "src/brain/universe_data/nifty500.json",
+                      "language":  "json",
+                      "fileCategory":  "config",
+                      "sizeLines":  16
+                  },
+                  {
+                      "path":  "src/brain/universe_data/sectors.json",
+                      "language":  "json",
+                      "fileCategory":  "config",
+                      "sizeLines":  28
+                  },
+                  {
+                      "path":  "src/brain/universe.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  119
+                  },
+                  {
+                      "path":  "src/broker/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/broker/upstox_client.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  146
+                  },
+                  {
+                      "path":  "src/broker/upstox_login.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  207
+                  },
+                  {
+                      "path":  "src/data/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/data/database.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  323
+                  },
+                  {
+                      "path":  "src/data/schemas.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  106
+                  },
+                  {
+                      "path":  "src/data/vector_store.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  150
+                  },
+                  {
+                      "path":  "src/ledger/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/ledger/allocation_guard.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  79
+                  },
+                  {
+                      "path":  "src/main.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  113
+                  },
+                  {
+                      "path":  "src/mf/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/mf/job.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  113
+                  },
+                  {
+                      "path":  "src/mf/nav_fetcher.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  91
+                  },
+                  {
+                      "path":  "src/mf/scanner.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  107
+                  },
+                  {
+                      "path":  "src/mf/universe_data/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/mf/universe_data/mf_universe.json",
+                      "language":  "json",
+                      "fileCategory":  "config",
+                      "sizeLines":  63
+                  },
+                  {
+                      "path":  "src/mf/universe.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  35
+                  },
+                  {
+                      "path":  "src/notifier/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/notifier/email_sender.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  52
+                  },
+                  {
+                      "path":  "src/notifier/email_templates.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  412
+                  },
+                  {
+                      "path":  "src/notifier/jobs.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  384
+                  },
+                  {
+                      "path":  "src/notifier/ledger_writer.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  369
+                  },
+                  {
+                      "path":  "src/notifier/ledger.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  144
+                  },
+                  {
+                      "path":  "src/notifier/price_fetcher.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  66
+                  },
+                  {
+                      "path":  "src/options/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/options/chain_fetcher.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  97
+                  },
+                  {
+                      "path":  "src/options/commodity_job.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  336
+                  },
+                  {
+                      "path":  "src/options/ledger_helpers.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  148
+                  },
+                  {
+                      "path":  "src/options/proactive_job.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  166
+                  },
+                  {
+                      "path":  "src/options/strike_picker.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  90
+                  },
+                  {
+                      "path":  "src/options/translation_job.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  206
+                  },
+                  {
+                      "path":  "src/scheduler/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/scheduler/jobs.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  203
+                  },
+                  {
+                      "path":  "src/scheduler/routes.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  120
+                  },
+                  {
+                      "path":  "src/scheduler/scheduler.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  202
+                  },
+                  {
+                      "path":  "src/scheduler/sectors.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  68
+                  },
+                  {
+                      "path":  "src/scheduler/worker.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  51
+                  },
+                  {
+                      "path":  "src/services/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "src/services/fundamentals_service.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  108
+                  },
+                  {
+                      "path":  "src/services/market_data_service.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  81
+                  },
+                  {
+                      "path":  "src/services/moneycontrol_service.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  249
+                  },
+                  {
+                      "path":  "src/services/news_service.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  144
+                  },
+                  {
+                      "path":  "src/utils/__init__.py",
+                      "language":  "python",
+                      "fileCategory":  "code",
+                      "sizeLines":  0
+                  },
+                  {
+                      "path":  "top_securities.md",
+                      "language":  "markdown",
+                      "fileCategory":  "docs",
+                      "sizeLines":  417
+                  }
+              ],
+    "totalFiles":  85
+}

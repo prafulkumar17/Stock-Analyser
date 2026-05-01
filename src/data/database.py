@@ -304,6 +304,43 @@ class EmailLog(Base):
     error = Column(Text, nullable=True)
 
 
+class PositionAnalysisRun(Base):
+    """Top-level record for one POST /positions/analyse job."""
+    __tablename__ = "position_analysis_runs"
+
+    run_id = Column(String, primary_key=True)
+    triggered_at = Column(DateTime, default=datetime.utcnow)
+    status = Column(String, default="pending")   # pending|running|completed|error
+    total_positions = Column(Integer, nullable=False)
+    completed_positions = Column(Integer, default=0)
+    error = Column(Text, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+
+
+class PositionAnalysisResult(Base):
+    """Per-position verdict produced by one analysis run."""
+    __tablename__ = "position_analysis_results"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    run_id = Column(String, ForeignKey("position_analysis_runs.run_id"), index=True)
+    trade_id = Column(String, index=True)        # soft ref — no cascade
+    ticker = Column(String)
+    direction = Column(String)
+    asset_class = Column(String)
+    entry_price = Column(Float, nullable=True)
+    current_price = Column(Float, nullable=True)
+    unrealized_pnl_inr = Column(Float, nullable=True)
+    days_open = Column(Integer, nullable=True)
+    original_conviction = Column(Float, nullable=True)
+    updated_conviction = Column(Float, nullable=True)
+    action = Column(String, nullable=True)       # HOLD|EXIT|REVERSE
+    reasoning = Column(Text, nullable=True)
+    changes_json = Column(Text, nullable=True)   # JSON list[str]
+    note = Column(String, nullable=True)
+    analysed_at = Column(DateTime, nullable=True)
+    error = Column(Text, nullable=True)
+
+
 def init_db():
     """Initialize the database schema."""
     Base.metadata.create_all(bind=engine)

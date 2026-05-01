@@ -13,8 +13,9 @@ if sys.stdout and hasattr(sys.stdout, 'encoding') and sys.stdout.encoding.lower(
 from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from src.api.stock_routes import router as stock_router
 from src.api.analysis_routes import router as analysis_router
+from src.api.positions_routes import router as positions_router
+from src.api.stock_routes import router as stock_router
 from src.data.database import init_db
 from src.scheduler.routes import router as scheduler_router
 
@@ -41,6 +42,7 @@ app.add_middleware(
 app.include_router(stock_router)
 app.include_router(analysis_router)
 app.include_router(scheduler_router)
+app.include_router(positions_router)
 
 
 @app.on_event("startup")

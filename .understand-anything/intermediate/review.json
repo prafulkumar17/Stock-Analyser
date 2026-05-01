@@ -1,0 +1,44 @@
+{
+  "issues": [],
+  "warnings": [
+    "Node 'file:src/ai/__init__.py' has no edges (orphan)",
+    "Node 'file:src/analysis/__init__.py' has no edges (orphan)",
+    "Node 'file:src/api/__init__.py' has no edges (orphan)",
+    "Node 'file:src/__init__.py' has no edges (orphan)",
+    "Node 'file:src/brain/__init__.py' has no edges (orphan)",
+    "Node 'file:src/brain/universe_data/__init__.py' has no edges (orphan)",
+    "Node 'file:src/broker/__init__.py' has no edges (orphan)",
+    "Node 'file:src/ledger/__init__.py' has no edges (orphan)",
+    "Node 'file:send_ledger.py' has no edges (orphan)",
+    "Node 'file:src/data/__init__.py' has no edges (orphan)",
+    "Node 'file:src/mf/__init__.py' has no edges (orphan)",
+    "Node 'file:src/mf/universe_data/__init__.py' has no edges (orphan)",
+    "Node 'file:src/notifier/__init__.py' has no edges (orphan)",
+    "Node 'file:src/scheduler/__init__.py' has no edges (orphan)",
+    "Node 'file:src/options/__init__.py' has no edges (orphan)",
+    "Node 'file:src/services/__init__.py' has no edges (orphan)",
+    "Node 'file:src/utils/__init__.py' has no edges (orphan)"
+  ],
+  "stats": {
+    "totalNodes": 173,
+    "totalEdges": 295,
+    "totalLayers": 9,
+    "tourSteps": 12,
+    "nodeTypes": {
+      "file": 75,
+      "class": 12,
+      "function": 76,
+      "document": 4,
+      "config": 6
+    },
+    "edgeTypes": {
+      "imports": 114,
+      "contains": 88,
+      "exports": 75,
+      "configures": 6,
+      "documents": 4,
+      "depends_on": 7,
+      "related": 1
+    }
+  }
+}

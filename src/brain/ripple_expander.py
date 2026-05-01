@@ -6,7 +6,6 @@ responds. This is intentional: prompt-based limits drift, code-based limits
 do not.
 """
 import json
-import re
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -14,6 +13,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 import src.ai.llm_provider as _llm_provider
 from src.brain.rate_limiter import RateLimitedLLM, flash_bucket
 from src.brain.schemas import Article, RippleGraph, RippleNode
+from src.brain.utils import strip_markdown_fences
 
 
 CONVICTION_PRUNE_THRESHOLD = 0.5
@@ -74,14 +74,8 @@ Produce the ripple graph."""
     return graph
 
 
-def _strip_markdown_fences(text: str) -> str:
-    """LLMs often wrap JSON in ```json blocks. Strip them."""
-    fence = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text.strip(), re.DOTALL)
-    return fence.group(1) if fence else text
-
-
 def _parse_response(text: str) -> RippleGraph:
-    cleaned = _strip_markdown_fences(text)
+    cleaned = strip_markdown_fences(text)
     try:
         data = json.loads(cleaned)
     except json.JSONDecodeError as e:

@@ -1,0 +1,997 @@
+{
+  "nodes": [
+    {
+      "id": "file:src/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/__init__.py",
+      "summary": "Empty package init file that marks the src directory as a Python package.",
+      "tags": ["entry-point", "barrel", "package-init"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/brain/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/brain/__init__.py",
+      "summary": "Empty package init file that marks the src/brain directory as a Python package.",
+      "tags": ["entry-point", "barrel", "package-init"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/brain/call_emitter.py",
+      "type": "file",
+      "name": "call_emitter.py",
+      "filePath": "src/brain/call_emitter.py",
+      "summary": "Handles idempotent insertion of validated trading calls into the brain_calls database table, returning existing call IDs on duplicate constraint violations.",
+      "tags": ["service", "database", "event-handler"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/brain/call_emitter.py:emit_call",
+      "type": "function",
+      "name": "emit_call",
+      "filePath": "src/brain/call_emitter.py",
+      "lineRange": [22, 61],
+      "summary": "Inserts a validated Call into brain_calls; handles IntegrityError to return the existing record's call_id when a duplicate is detected.",
+      "tags": ["database", "idempotent", "event-handler"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/brain/cli.py",
+      "type": "file",
+      "name": "cli.py",
+      "filePath": "src/brain/cli.py",
+      "summary": "Command-line interface for the brain module that loads an article fixture JSON and runs the full brain pipeline, printing all emitted call details to stdout.",
+      "tags": ["entry-point", "utility", "cli"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/brain/cli.py:main",
+      "type": "function",
+      "name": "main",
+      "filePath": "src/brain/cli.py",
+      "lineRange": [17, 37],
+      "summary": "CLI entry point that parses arguments, initializes the database, loads an article fixture, and runs the brain pipeline, reporting emitted calls.",
+      "tags": ["entry-point", "cli", "utility"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/brain/conflict_classifier.py",
+      "type": "file",
+      "name": "conflict_classifier.py",
+      "filePath": "src/brain/conflict_classifier.py",
+      "summary": "Pure rule-based classifier that maps a news direction signal and technical snapshot to a conflict bucket: Confirmed, News-only, or Conflicted.",
+      "tags": ["utility", "validation", "service"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/brain/conflict_classifier.py:classify",
+      "type": "function",
+      "name": "classify",
+      "filePath": "src/brain/conflict_classifier.py",
+      "lineRange": [37, 43],
+      "summary": "Classifies a ripple node against a per-asset snapshot, returning Confirmed when news and technicals agree, News-only when technicals are neutral, or Conflicted when they disagree.",
+      "tags": ["utility", "validation", "rule-based"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/brain/memory.py",
+      "type": "file",
+      "name": "memory.py",
+      "filePath": "src/brain/memory.py",
+      "summary": "Manages per-asset thesis lifecycle (open, close, cooldown) using the ActiveThesis database table; prevents duplicate signal emissions and enables reverse-trigger detection.",
+      "tags": ["service", "database", "state-management"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/memory.py:is_under_cooldown",
+      "type": "function",
+      "name": "is_under_cooldown",
+      "filePath": "src/brain/memory.py",
+      "lineRange": [22, 31],
+      "summary": "Returns True if there is an open thesis for the given asset and direction opened within the last 24 hours, preventing duplicate signal emission.",
+      "tags": ["validation", "database", "cooldown"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/brain/memory.py:open_thesis",
+      "type": "function",
+      "name": "open_thesis",
+      "filePath": "src/brain/memory.py",
+      "lineRange": [44, 64],
+      "summary": "Creates a new open ActiveThesis record with expiry computed from time_horizon_days, returning the new thesis_id UUID string.",
+      "tags": ["database", "factory", "state-management"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/brain/memory.py:close_thesis",
+      "type": "function",
+      "name": "close_thesis",
+      "filePath": "src/brain/memory.py",
+      "lineRange": [67, 75],
+      "summary": "Marks an open thesis as closed with a given status code and records the call_id that triggered the closure.",
+      "tags": ["database", "state-management", "event-handler"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/brain/news_ingestion.py",
+      "type": "file",
+      "name": "news_ingestion.py",
+      "filePath": "src/brain/news_ingestion.py",
+      "summary": "Aggregates news articles from RSS feeds (ET, Mint, Business Standard, Moneycontrol), GDELT 2.0, and NSE corporate filings, deduplicating against the processed_articles database table.",
+      "tags": ["service", "data-pipeline", "api-handler"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/brain/news_ingestion.py:fetch_rss_bundle",
+      "type": "function",
+      "name": "fetch_rss_bundle",
+      "filePath": "src/brain/news_ingestion.py",
+      "lineRange": [36, 73],
+      "summary": "Fetches and normalizes articles from a configurable RSS feed bundle; per-feed errors are swallowed so a single failing source does not abort the batch.",
+      "tags": ["data-pipeline", "api-handler", "utility"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/news_ingestion.py:fetch_gdelt",
+      "type": "function",
+      "name": "fetch_gdelt",
+      "filePath": "src/brain/news_ingestion.py",
+      "lineRange": [79, 134],
+      "summary": "Fetches articles from the GDELT 2.0 Doc API with India-focused default query, handling rate-limit 429 responses gracefully by returning an empty list.",
+      "tags": ["data-pipeline", "api-handler", "external-api"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/news_ingestion.py:fetch_nse_filings",
+      "type": "function",
+      "name": "fetch_nse_filings",
+      "filePath": "src/brain/news_ingestion.py",
+      "lineRange": [146, 192],
+      "summary": "Fetches recent corporate announcements from the NSE API, normalizing the symbol, subject, and attachment body into Article records.",
+      "tags": ["data-pipeline", "api-handler", "external-api"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/news_ingestion.py:ingest_all",
+      "type": "function",
+      "name": "ingest_all",
+      "filePath": "src/brain/news_ingestion.py",
+      "lineRange": [195, 222],
+      "summary": "Pulls from all news sources, performs in-batch and database-level deduplication, and returns only articles that have not yet been processed.",
+      "tags": ["data-pipeline", "service", "deduplication"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/brain/orchestrator.py",
+      "type": "file",
+      "name": "orchestrator.py",
+      "filePath": "src/brain/orchestrator.py",
+      "summary": "Central brain pipeline coordinator that sequences ripple expansion, universe validation, per-asset snapshot retrieval, conflict classification, reverse trigger evaluation, cooldown checks, and idempotent call emission for each incoming news article.",
+      "tags": ["service", "orchestration", "api-handler"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/brain/orchestrator.py:run_brain_for_article",
+      "type": "function",
+      "name": "run_brain_for_article",
+      "filePath": "src/brain/orchestrator.py",
+      "lineRange": [122, 218],
+      "summary": "Executes the full 9-step brain pipeline for a single article — from dedup gate through ripple expansion, validation, conflict classification, memory check, and call emission — returning a list of emitted call IDs.",
+      "tags": ["service", "orchestration", "event-handler"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/brain/orchestrator.py:run_brain_batch",
+      "type": "function",
+      "name": "run_brain_batch",
+      "filePath": "src/brain/orchestrator.py",
+      "lineRange": [221, 226],
+      "summary": "Convenience wrapper that processes a list of articles sequentially through run_brain_for_article, returning a mapping of article_id to emitted call IDs.",
+      "tags": ["service", "utility", "batch-processing"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/brain/per_asset_validator.py",
+      "type": "file",
+      "name": "per_asset_validator.py",
+      "filePath": "src/brain/per_asset_validator.py",
+      "summary": "Wraps the full analysis pipeline (fundamental + technical + decision) with a 4-hour database cache per ticker, mapping run_analysis output to a PerAssetSnapshot Pydantic model.",
+      "tags": ["service", "cache", "validation"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/per_asset_validator.py:get_snapshot",
+      "type": "function",
+      "name": "get_snapshot",
+      "filePath": "src/brain/per_asset_validator.py",
+      "lineRange": [51, 78],
+      "summary": "Returns a PerAssetSnapshot for a ticker from a 4-hour DB cache or by calling run_analysis and upserting the result into the cache.",
+      "tags": ["cache", "service", "data-model"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/brain/rate_limiter.py",
+      "type": "file",
+      "name": "rate_limiter.py",
+      "filePath": "src/brain/rate_limiter.py",
+      "summary": "Provides a thread-safe token-bucket rate limiter and a wrapping LLM class with exponential-backoff retry, pacing Gemini Flash calls at 12 RPM and Flash-Lite at 25 RPM.",
+      "tags": ["service", "middleware", "singleton"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:src/brain/rate_limiter.py:TokenBucket",
+      "type": "class",
+      "name": "TokenBucket",
+      "filePath": "src/brain/rate_limiter.py",
+      "lineRange": [11, 46],
+      "summary": "Thread-safe token-bucket implementation that refills at a configurable rate per minute; supports both non-blocking try_consume and blocking wait_and_consume.",
+      "tags": ["concurrency", "rate-limiting", "utility"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:src/brain/rate_limiter.py:RateLimitedLLM",
+      "type": "class",
+      "name": "RateLimitedLLM",
+      "filePath": "src/brain/rate_limiter.py",
+      "lineRange": [54, 77],
+      "summary": "LLM wrapper that gates each invocation through a TokenBucket and retries on 429/quota errors with exponential backoff, raising RuntimeError after max retries.",
+      "tags": ["middleware", "rate-limiting", "wrapper"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/brain/reverse_trigger.py",
+      "type": "file",
+      "name": "reverse_trigger.py",
+      "filePath": "src/brain/reverse_trigger.py",
+      "summary": "Detects when a new high-conviction tier-1 signal contradicts an existing open thesis by making a single LLM call to decide whether to emit a REVERSE trading signal.",
+      "tags": ["service", "event-handler", "llm-integration"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/reverse_trigger.py:check_for_reverse",
+      "type": "function",
+      "name": "check_for_reverse",
+      "filePath": "src/brain/reverse_trigger.py",
+      "lineRange": [31, 78],
+      "summary": "Checks whether a tier-1 ripple node with sufficient conviction contradicts an existing open thesis, using one LLM call to confirm and returning structured reverse decision metadata.",
+      "tags": ["llm-integration", "event-handler", "validation"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/brain/ripple_expander.py",
+      "type": "file",
+      "name": "ripple_expander.py",
+      "filePath": "src/brain/ripple_expander.py",
+      "summary": "Expands a news article into a 3-tier ripple graph of cross-asset effects via a single LLM call, then enforces branching caps and conviction-based pruning entirely in code.",
+      "tags": ["service", "llm-integration", "data-pipeline"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/brain/ripple_expander.py:expand_ripples",
+      "type": "function",
+      "name": "expand_ripples",
+      "filePath": "src/brain/ripple_expander.py",
+      "lineRange": [52, 74],
+      "summary": "Sends an article to Gemini Flash via rate-limited LLM, parses the JSON response into a RippleGraph, and applies deterministic caps and conviction pruning.",
+      "tags": ["llm-integration", "service", "data-pipeline"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/ripple_expander.py:_apply_caps_and_pruning",
+      "type": "function",
+      "name": "_apply_caps_and_pruning",
+      "filePath": "src/brain/ripple_expander.py",
+      "lineRange": [118, 173],
+      "summary": "Enforces tier branching caps (3/2/1) and conviction pruning thresholds across all three tiers, remapping parent indices after pruning to maintain graph consistency.",
+      "tags": ["utility", "validation", "data-pipeline"],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:src/brain/schemas.py",
+      "type": "file",
+      "name": "schemas.py",
+      "filePath": "src/brain/schemas.py",
+      "summary": "Defines all Pydantic data models for the brain module including Article, RippleNode, RippleGraph (with branching cap validators), PerAssetSnapshot, Call, and Thesis.",
+      "tags": ["type-definition", "data-model", "validation"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/brain/universe_data/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/brain/universe_data/__init__.py",
+      "summary": "Empty package init file marking src/brain/universe_data as a Python package.",
+      "tags": ["barrel", "package-init"],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:src/brain/universe_data/mcx_commodities.json",
+      "type": "config",
+      "name": "mcx_commodities.json",
+      "filePath": "src/brain/universe_data/mcx_commodities.json",
+      "summary": "Static data file listing 10 MCX commodity symbols (Gold, Silver, Crude Oil, etc.) with their display names and alternative alias strings used by the universe validator.",
+      "tags": ["configuration", "data-model", "universe"],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:src/brain/universe_data/nifty500.json",
+      "type": "config",
+      "name": "nifty500.json",
+      "filePath": "src/brain/universe_data/nifty500.json",
+      "summary": "Starter subset of NIFTY 500 NSE ticker symbols used as the core callable equity universe for brain signal validation.",
+      "tags": ["configuration", "data-model", "universe"],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:src/brain/universe_data/sectors.json",
+      "type": "config",
+      "name": "sectors.json",
+      "filePath": "src/brain/universe_data/sectors.json",
+      "summary": "Static mapping of NSE ticker symbols to sector classifications (IT, Banking, Energy, etc.) and the list of supported sector names.",
+      "tags": ["configuration", "data-model", "universe"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/brain/universe.py",
+      "type": "file",
+      "name": "universe.py",
+      "filePath": "src/brain/universe.py",
+      "summary": "Validates LLM-generated asset hints against the callable universe (NIFTY 500 + MCX list), falling back to a 30-day yfinance volume gate for off-list tickers and logging hallucinated hints to ValidationFailure.",
+      "tags": ["validation", "service", "data-pipeline"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/universe.py:validate_assets",
+      "type": "function",
+      "name": "validate_assets",
+      "filePath": "src/brain/universe.py",
+      "lineRange": [91, 119],
+      "summary": "Filters a list of RippleNodes to those with callable assets, checking core universe membership, ticker-shape nomination via yfinance, or logging natural-language hints as unresolved failures.",
+      "tags": ["validation", "service", "filtering"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/broker/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/broker/__init__.py",
+      "summary": "Empty package init file marking src/broker as a Python package.",
+      "tags": ["barrel", "package-init"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/broker/upstox_client.py",
+      "type": "file",
+      "name": "upstox_client.py",
+      "filePath": "src/broker/upstox_client.py",
+      "summary": "REST client for the Upstox broker API providing option chain retrieval, spot price lookup, and expiry listing; reads the access token from env on each call and never raises on failure.",
+      "tags": ["api-handler", "service", "external-api"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/broker/upstox_client.py:get_chain_for_expiry",
+      "type": "function",
+      "name": "get_chain_for_expiry",
+      "filePath": "src/broker/upstox_client.py",
+      "lineRange": [37, 65],
+      "summary": "Fetches the full option chain for an instrument and expiry date from Upstox, returning parsed JSON or None on any HTTP or network failure.",
+      "tags": ["api-handler", "external-api", "options"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/broker/upstox_client.py:get_spot",
+      "type": "function",
+      "name": "get_spot",
+      "filePath": "src/broker/upstox_client.py",
+      "lineRange": [68, 105],
+      "summary": "Retrieves the last-traded price for an instrument key from the Upstox market-quote LTP endpoint, returning a float or None on failure.",
+      "tags": ["api-handler", "external-api", "price-data"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/broker/upstox_client.py:get_expiries",
+      "type": "function",
+      "name": "get_expiries",
+      "filePath": "src/broker/upstox_client.py",
+      "lineRange": [108, 146],
+      "summary": "Fetches and deduplicates available option expiry dates for an instrument from Upstox, returning a sorted list of date objects.",
+      "tags": ["api-handler", "external-api", "options"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/broker/upstox_login.py",
+      "type": "file",
+      "name": "upstox_login.py",
+      "filePath": "src/broker/upstox_login.py",
+      "summary": "Full OAuth2 authorization code flow CLI for Upstox: opens browser, spins up a local callback server, exchanges the code for a token, and atomically rewrites UPSTOX_ACCESS_TOKEN in .env.",
+      "tags": ["utility", "security", "entry-point"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/broker/upstox_login.py:run_login",
+      "type": "function",
+      "name": "run_login",
+      "filePath": "src/broker/upstox_login.py",
+      "lineRange": [165, 203],
+      "summary": "Orchestrates the full OAuth dance: reads credentials from .env, opens the Upstox authorization URL in a browser, waits for the redirect callback, exchanges code for token, and updates .env.",
+      "tags": ["security", "oauth", "entry-point"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/broker/upstox_login.py:exchange_code_for_token",
+      "type": "function",
+      "name": "exchange_code_for_token",
+      "filePath": "src/broker/upstox_login.py",
+      "lineRange": [66, 104],
+      "summary": "POSTs the OAuth authorization code to Upstox token endpoint and returns the access_token string, printing safe error summaries to stderr on failure.",
+      "tags": ["security", "oauth", "api-handler"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/ledger/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/ledger/__init__.py",
+      "summary": "Empty package init file marking src/ledger as a Python package.",
+      "tags": ["barrel", "package-init"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/ledger/allocation_guard.py",
+      "type": "file",
+      "name": "allocation_guard.py",
+      "filePath": "src/ledger/allocation_guard.py",
+      "summary": "Enforces per-asset-class capital allocation caps (60% equity / 20% MF / 20% options) for the paper trading ledger, querying current open notional and gating new trade entries.",
+      "tags": ["validation", "service", "risk-management"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/ledger/allocation_guard.py:can_open",
+      "type": "function",
+      "name": "can_open",
+      "filePath": "src/ledger/allocation_guard.py",
+      "lineRange": [68, 79],
+      "summary": "Returns True if opening a new trade of the given notional in the given asset class would stay within the per-class cap, and False otherwise.",
+      "tags": ["validation", "risk-management", "utility"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:send_ledger.py",
+      "type": "file",
+      "name": "send_ledger.py",
+      "filePath": "send_ledger.py",
+      "summary": "One-shot script that reads ledger.xlsx from the project root and emails it as an attachment via Gmail SMTP using credentials from environment variables.",
+      "tags": ["script", "utility", "notification"],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:src/brain/call_emitter.py",
+      "target": "function:src/brain/call_emitter.py:emit_call",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/call_emitter.py",
+      "target": "function:src/brain/call_emitter.py:emit_call",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/cli.py",
+      "target": "function:src/brain/cli.py:main",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/cli.py",
+      "target": "function:src/brain/cli.py:main",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/cli.py",
+      "target": "file:src/brain/orchestrator.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/cli.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/conflict_classifier.py",
+      "target": "function:src/brain/conflict_classifier.py:classify",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/conflict_classifier.py",
+      "target": "function:src/brain/conflict_classifier.py:classify",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/conflict_classifier.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/memory.py",
+      "target": "function:src/brain/memory.py:is_under_cooldown",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/memory.py",
+      "target": "function:src/brain/memory.py:open_thesis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/memory.py",
+      "target": "function:src/brain/memory.py:close_thesis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/memory.py",
+      "target": "function:src/brain/memory.py:is_under_cooldown",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/memory.py",
+      "target": "function:src/brain/memory.py:open_thesis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/memory.py",
+      "target": "function:src/brain/memory.py:close_thesis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/memory.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:fetch_rss_bundle",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:fetch_gdelt",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:fetch_nse_filings",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:ingest_all",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:fetch_rss_bundle",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:fetch_gdelt",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:fetch_nse_filings",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:ingest_all",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "function:src/brain/orchestrator.py:run_brain_for_article",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "function:src/brain/orchestrator.py:run_brain_batch",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "function:src/brain/orchestrator.py:run_brain_for_article",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "function:src/brain/orchestrator.py:run_brain_batch",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/call_emitter.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/conflict_classifier.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/memory.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/per_asset_validator.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/reverse_trigger.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/ripple_expander.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/universe.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/per_asset_validator.py",
+      "target": "function:src/brain/per_asset_validator.py:get_snapshot",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/per_asset_validator.py",
+      "target": "function:src/brain/per_asset_validator.py:get_snapshot",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/per_asset_validator.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/rate_limiter.py",
+      "target": "class:src/brain/rate_limiter.py:TokenBucket",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/rate_limiter.py",
+      "target": "class:src/brain/rate_limiter.py:RateLimitedLLM",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/rate_limiter.py",
+      "target": "class:src/brain/rate_limiter.py:TokenBucket",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/rate_limiter.py",
+      "target": "class:src/brain/rate_limiter.py:RateLimitedLLM",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/reverse_trigger.py",
+      "target": "function:src/brain/reverse_trigger.py:check_for_reverse",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/reverse_trigger.py",
+      "target": "function:src/brain/reverse_trigger.py:check_for_reverse",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/reverse_trigger.py",
+      "target": "file:src/brain/memory.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/reverse_trigger.py",
+      "target": "file:src/brain/rate_limiter.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/reverse_trigger.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/ripple_expander.py",
+      "target": "function:src/brain/ripple_expander.py:expand_ripples",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/ripple_expander.py",
+      "target": "function:src/brain/ripple_expander.py:_apply_caps_and_pruning",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/ripple_expander.py",
+      "target": "function:src/brain/ripple_expander.py:expand_ripples",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/ripple_expander.py",
+      "target": "file:src/brain/rate_limiter.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/ripple_expander.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/universe.py",
+      "target": "function:src/brain/universe.py:validate_assets",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/universe.py",
+      "target": "function:src/brain/universe.py:validate_assets",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/universe.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/universe.py",
+      "target": "config:src/brain/universe_data/nifty500.json",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:src/brain/universe.py",
+      "target": "config:src/brain/universe_data/mcx_commodities.json",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:src/broker/upstox_client.py",
+      "target": "function:src/broker/upstox_client.py:get_chain_for_expiry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/broker/upstox_client.py",
+      "target": "function:src/broker/upstox_client.py:get_spot",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/broker/upstox_client.py",
+      "target": "function:src/broker/upstox_client.py:get_expiries",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/broker/upstox_client.py",
+      "target": "function:src/broker/upstox_client.py:get_chain_for_expiry",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/broker/upstox_client.py",
+      "target": "function:src/broker/upstox_client.py:get_spot",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/broker/upstox_client.py",
+      "target": "function:src/broker/upstox_client.py:get_expiries",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/broker/upstox_login.py",
+      "target": "function:src/broker/upstox_login.py:run_login",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/broker/upstox_login.py",
+      "target": "function:src/broker/upstox_login.py:exchange_code_for_token",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/broker/upstox_login.py",
+      "target": "function:src/broker/upstox_login.py:run_login",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/broker/upstox_login.py",
+      "target": "function:src/broker/upstox_login.py:exchange_code_for_token",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/ledger/allocation_guard.py",
+      "target": "function:src/ledger/allocation_guard.py:can_open",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/ledger/allocation_guard.py",
+      "target": "function:src/ledger/allocation_guard.py:can_open",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/call_emitter.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "config:src/brain/universe_data/nifty500.json",
+      "target": "file:src/brain/universe.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:src/brain/universe_data/mcx_commodities.json",
+      "target": "file:src/brain/universe.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:src/brain/universe_data/sectors.json",
+      "target": "file:src/brain/universe.py",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

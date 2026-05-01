@@ -1,0 +1,635 @@
+{
+  "nodes": [
+    {
+      "id": "file:src/agents/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/agents/__init__.py",
+      "summary": "Package barrel for the agents module, re-exporting the primary run_analysis pipeline function and the MarketScanner class as the public API.",
+      "tags": ["entry-point", "barrel", "agents"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/agents/decision_agent.py",
+      "type": "file",
+      "name": "decision_agent.py",
+      "filePath": "src/agents/decision_agent.py",
+      "summary": "Decision Agent that combines fundamental, technical, trend, and news analysis outputs to produce a final weighted BUY/HOLD/SELL recommendation with entry price, stop-loss, and target using rule-based scoring then LLM reasoning.",
+      "tags": ["service", "api-handler", "decision-making", "llm"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/agents/fundamental_agent.py",
+      "type": "file",
+      "name": "fundamental_agent.py",
+      "filePath": "src/agents/fundamental_agent.py",
+      "summary": "Fundamental Analysis Agent that evaluates company financial metrics (P/E, ROE, margins, debt) using rule-based scoring plus LLM-powered narrative summary to produce a 0–10 fundamental score.",
+      "tags": ["service", "analysis", "fundamentals", "llm"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/agents/market_scanner.py",
+      "type": "file",
+      "name": "market_scanner.py",
+      "filePath": "src/agents/market_scanner.py",
+      "summary": "MarketScanner class that iterates over a stock universe, runs the full analysis pipeline on each ticker, persists results to the database, and ranks stocks by opportunity score with a formatted report.",
+      "tags": ["service", "batch-processing", "scanner", "data-model"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:src/agents/market_scanner.py:MarketScanner",
+      "type": "class",
+      "name": "MarketScanner",
+      "filePath": "src/agents/market_scanner.py",
+      "lineRange": [10, 121],
+      "summary": "Orchestrates bulk scanning of a stock universe by running the full analysis pipeline and ranking results by opportunity score.",
+      "tags": ["service", "batch-processing", "scanner"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/agents/news_agent.py",
+      "type": "file",
+      "name": "news_agent.py",
+      "filePath": "src/agents/news_agent.py",
+      "summary": "News Analysis Agent that fetches financial news articles, applies keyword-based baseline classification, then uses LLM sentiment analysis to produce a Bullish/Bearish/Neutral verdict and 0–10 score.",
+      "tags": ["service", "analysis", "sentiment", "llm"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/agents/orchestrator.py",
+      "type": "file",
+      "name": "orchestrator.py",
+      "filePath": "src/agents/orchestrator.py",
+      "summary": "LangGraph-based orchestrator that builds and executes a sequential multi-agent workflow (resolve ticker → fundamental → technical → trend → news → decision → research) and assembles the final StockReport.",
+      "tags": ["service", "orchestration", "langgraph", "entry-point"],
+      "complexity": "complex",
+      "languageNotes": "Uses LangGraph StateGraph with TypedDict state, wiring sequential edges between 7 analysis nodes before compiling and invoking the graph."
+    },
+    {
+      "id": "function:src/agents/orchestrator.py:build_analysis_graph",
+      "type": "function",
+      "name": "build_analysis_graph",
+      "filePath": "src/agents/orchestrator.py",
+      "lineRange": [139, 164],
+      "summary": "Constructs and compiles the LangGraph StateGraph wiring all analysis nodes in a sequential pipeline.",
+      "tags": ["factory", "langgraph", "orchestration"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/agents/orchestrator.py:run_analysis",
+      "type": "function",
+      "name": "run_analysis",
+      "filePath": "src/agents/orchestrator.py",
+      "lineRange": [169, 205],
+      "summary": "Public entry point that builds and invokes the full stock analysis graph for a given ticker, returning a serialized StockReport dict.",
+      "tags": ["entry-point", "api-handler", "orchestration"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/agents/orchestrator.py:_build_report",
+      "type": "function",
+      "name": "_build_report",
+      "filePath": "src/agents/orchestrator.py",
+      "lineRange": [208, 304],
+      "summary": "Converts the LangGraph final state into a validated Pydantic StockReport, with a fallback to raw dict on validation failure.",
+      "tags": ["serialization", "data-model"],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:src/agents/research_agent.py",
+      "type": "file",
+      "name": "research_agent.py",
+      "filePath": "src/agents/research_agent.py",
+      "summary": "Research Agent that runs post-decision for BUY/SELL recommendations, fetching Moneycontrol news and price data then synthesizing an LLM-powered research brief with key developments and risks.",
+      "tags": ["service", "research", "llm", "moneycontrol"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/agents/research_agent.py:run_research",
+      "type": "function",
+      "name": "run_research",
+      "filePath": "src/agents/research_agent.py",
+      "lineRange": [38, 85],
+      "summary": "Fetches and merges Moneycontrol news and price data for a ticker, then calls the LLM to produce a structured research brief.",
+      "tags": ["service", "research", "llm"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/agents/research_agent.py:run_commodity_research",
+      "type": "function",
+      "name": "run_commodity_research",
+      "filePath": "src/agents/research_agent.py",
+      "lineRange": [88, 134],
+      "summary": "Researches a commodity (Gold, Crude Oil, etc.) by searching Moneycontrol with commodity name aliases and synthesizing an LLM research brief.",
+      "tags": ["service", "research", "commodity"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/agents/technical_agent.py",
+      "type": "file",
+      "name": "technical_agent.py",
+      "filePath": "src/agents/technical_agent.py",
+      "summary": "Technical Analysis Agent that fetches historical prices, computes technical indicators (RSI, MACD, SMA, Bollinger, ATR), applies rule-based scoring, and generates an LLM-powered analysis summary.",
+      "tags": ["service", "analysis", "technicals", "llm"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/agents/trend_agent.py",
+      "type": "file",
+      "name": "trend_agent.py",
+      "filePath": "src/agents/trend_agent.py",
+      "summary": "Trend Analysis Agent that fetches 5-year price history and computes CAGR, historical volatility, max drawdown, and trend direction, then generates an LLM narrative summary.",
+      "tags": ["service", "analysis", "trend", "llm"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/ai/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/ai/__init__.py",
+      "summary": "Empty package initializer for the ai module.",
+      "tags": ["barrel", "entry-point"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/ai/llm_provider.py",
+      "type": "file",
+      "name": "llm_provider.py",
+      "filePath": "src/ai/llm_provider.py",
+      "summary": "LLM provider factory that configures and returns Google Gemini (gemini-2.5-flash-lite) instances with a Groq/DeepSeek fallback, with temperature presets for reasoning and summarization tasks.",
+      "tags": ["service", "factory", "llm", "configuration"],
+      "complexity": "simple",
+      "languageNotes": "Defaults to gemini-2.5-flash-lite (~1500 RPD free tier) rather than gemini-2.5-flash (~20 RPD) to avoid rate limits during multi-agent pipeline runs."
+    },
+    {
+      "id": "function:src/ai/llm_provider.py:get_llm",
+      "type": "function",
+      "name": "get_llm",
+      "filePath": "src/ai/llm_provider.py",
+      "lineRange": [17, 53],
+      "summary": "Returns a configured LangChain ChatModel instance, preferring Gemini and falling back to Groq if no Gemini API key is set.",
+      "tags": ["factory", "llm", "configuration"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/analysis/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/analysis/__init__.py",
+      "summary": "Empty package initializer for the analysis module.",
+      "tags": ["barrel", "entry-point"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/analysis/technical_indicators.py",
+      "type": "file",
+      "name": "technical_indicators.py",
+      "filePath": "src/analysis/technical_indicators.py",
+      "summary": "Computes a comprehensive set of technical indicators (RSI, MACD, SMA-50/200, Bollinger Bands, ATR, volume trend, support/resistance) from OHLCV DataFrames using pandas-ta with a manual NumPy fallback.",
+      "tags": ["utility", "analysis", "technicals", "data-processing"],
+      "complexity": "complex",
+      "languageNotes": "Dual-path implementation: uses pandas-ta when available, falls back to manual ewm/rolling calculations with NumPy — ensuring robustness in environments without the optional dependency."
+    },
+    {
+      "id": "function:src/analysis/technical_indicators.py:compute_technical_indicators",
+      "type": "function",
+      "name": "compute_technical_indicators",
+      "filePath": "src/analysis/technical_indicators.py",
+      "lineRange": [17, 144],
+      "summary": "Computes the full suite of technical indicators from an OHLCV DataFrame, supporting both pandas-ta and manual fallback paths.",
+      "tags": ["utility", "analysis", "technicals"],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:src/analysis/trend_analysis.py",
+      "type": "file",
+      "name": "trend_analysis.py",
+      "filePath": "src/analysis/trend_analysis.py",
+      "summary": "Computes long-term market structure metrics including 5-year CAGR, annualized historical volatility, maximum drawdown, major drawdown count, trend direction (using SMA-50/200 crossover), and average correction cycle.",
+      "tags": ["utility", "analysis", "trend", "data-processing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/analysis/trend_analysis.py:compute_trend_analysis",
+      "type": "function",
+      "name": "compute_trend_analysis",
+      "filePath": "src/analysis/trend_analysis.py",
+      "lineRange": [9, 109],
+      "summary": "Performs comprehensive long-term trend analysis on a price DataFrame, computing CAGR, volatility, drawdowns, and trend direction.",
+      "tags": ["utility", "analysis", "trend"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/api/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/api/__init__.py",
+      "summary": "Empty package initializer for the api module.",
+      "tags": ["barrel", "entry-point"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/api/analysis_routes.py",
+      "type": "file",
+      "name": "analysis_routes.py",
+      "filePath": "src/api/analysis_routes.py",
+      "summary": "FastAPI router providing individual analysis endpoints for technical, fundamental, trend, and news data per ticker, plus a Moneycontrol news search endpoint.",
+      "tags": ["api-handler", "service", "fastapi", "routes"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/api/stock_routes.py",
+      "type": "file",
+      "name": "stock_routes.py",
+      "filePath": "src/api/stock_routes.py",
+      "summary": "FastAPI router providing the primary stock analysis endpoint (full pipeline), market scanner, and standalone Moneycontrol research endpoints for both equities and commodities.",
+      "tags": ["api-handler", "service", "fastapi", "routes"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "document:PRODUCT.md",
+      "type": "document",
+      "name": "PRODUCT.md",
+      "filePath": "PRODUCT.md",
+      "summary": "Long-form product narrative describing the problem, solution, user personas, feature set, and value proposition of Stock Research AI for retail investors.",
+      "tags": ["documentation", "product", "marketing"],
+      "complexity": "complex"
+    },
+    {
+      "id": "document:LANDING_HERO.md",
+      "type": "document",
+      "name": "LANDING_HERO.md",
+      "filePath": "LANDING_HERO.md",
+      "summary": "Structured landing page copy with tagged layout slots (hero, social proof, problem, solution sections) ready to drop into Webflow/Framer for the Stock Research AI product site.",
+      "tags": ["documentation", "marketing", "copy"],
+      "complexity": "complex"
+    },
+    {
+      "id": "document:SALES_SHEET.md",
+      "type": "document",
+      "name": "SALES_SHEET.md",
+      "filePath": "SALES_SHEET.md",
+      "summary": "One-page sales sheet summarizing the product's feature table, differentiation points, target audience, and pricing tiers for Stock Research AI.",
+      "tags": ["documentation", "marketing", "sales"],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:top_securities.md",
+      "type": "document",
+      "name": "top_securities.md",
+      "filePath": "top_securities.md",
+      "summary": "Reference list of top Indian securities (Nifty 50, Nifty Next 50, large-cap stocks, MCX commodities, F&O instruments) with Yahoo Finance ticker symbols for use with yfinance in the scanner.",
+      "tags": ["documentation", "data", "reference", "securities"],
+      "complexity": "complex"
+    },
+    {
+      "id": "config:requirements.txt",
+      "type": "config",
+      "name": "requirements.txt",
+      "filePath": "requirements.txt",
+      "summary": "Python dependency manifest specifying the full stack: FastAPI, LangChain/LangGraph, Google Gemini, yfinance, pandas-ta, SQLAlchemy, ChromaDB, news APIs, and test tooling.",
+      "tags": ["configuration", "dependencies", "build-system"],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:pytest.ini",
+      "type": "config",
+      "name": "pytest.ini",
+      "filePath": "pytest.ini",
+      "summary": "Pytest configuration enabling asyncio auto mode, custom markers (integration, llm_regression, cost, property), and shorthand options for the test suite.",
+      "tags": ["configuration", "testing", "ci-cd"],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:src/agents/__init__.py",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/__init__.py",
+      "target": "file:src/agents/market_scanner.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/market_scanner.py",
+      "target": "class:src/agents/market_scanner.py:MarketScanner",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/agents/market_scanner.py",
+      "target": "class:src/agents/market_scanner.py:MarketScanner",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/agents/market_scanner.py",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "function:src/agents/orchestrator.py:build_analysis_graph",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "function:src/agents/orchestrator.py:run_analysis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "function:src/agents/orchestrator.py:_build_report",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "function:src/agents/orchestrator.py:run_analysis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "file:src/agents/fundamental_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "file:src/agents/technical_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "file:src/agents/trend_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "file:src/agents/news_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "file:src/agents/decision_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "file:src/agents/research_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/decision_agent.py",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/fundamental_agent.py",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/news_agent.py",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/research_agent.py",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/technical_agent.py",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/trend_agent.py",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/technical_agent.py",
+      "target": "file:src/analysis/technical_indicators.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/trend_agent.py",
+      "target": "file:src/analysis/trend_analysis.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/analysis/technical_indicators.py",
+      "target": "function:src/analysis/technical_indicators.py:compute_technical_indicators",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/analysis/technical_indicators.py",
+      "target": "function:src/analysis/technical_indicators.py:compute_technical_indicators",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/analysis/trend_analysis.py",
+      "target": "function:src/analysis/trend_analysis.py:compute_trend_analysis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/analysis/trend_analysis.py",
+      "target": "function:src/analysis/trend_analysis.py:compute_trend_analysis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/ai/llm_provider.py",
+      "target": "function:src/ai/llm_provider.py:get_llm",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/ai/llm_provider.py",
+      "target": "function:src/ai/llm_provider.py:get_llm",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/agents/research_agent.py",
+      "target": "function:src/agents/research_agent.py:run_research",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/agents/research_agent.py",
+      "target": "function:src/agents/research_agent.py:run_commodity_research",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/agents/research_agent.py",
+      "target": "function:src/agents/research_agent.py:run_research",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/agents/research_agent.py",
+      "target": "function:src/agents/research_agent.py:run_commodity_research",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/api/analysis_routes.py",
+      "target": "file:src/agents/technical_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/api/analysis_routes.py",
+      "target": "file:src/agents/fundamental_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/api/analysis_routes.py",
+      "target": "file:src/agents/trend_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/api/analysis_routes.py",
+      "target": "file:src/agents/news_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/api/stock_routes.py",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/api/stock_routes.py",
+      "target": "file:src/agents/market_scanner.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/api/stock_routes.py",
+      "target": "file:src/agents/research_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "config:requirements.txt",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:requirements.txt",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:pytest.ini",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "document:PRODUCT.md",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:SALES_SHEET.md",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:top_securities.md",
+      "target": "file:src/agents/market_scanner.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:LANDING_HERO.md",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

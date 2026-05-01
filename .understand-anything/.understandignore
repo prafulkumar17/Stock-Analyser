@@ -1,0 +1,55 @@
+# .understandignore — curated for Stock-Analyser scope = src/ + top-level docs/manifests
+# Syntax: gitignore-style. ! to force-include. Trailing / for dirs.
+
+# --- Active exclusions (these are SKIPPED) ---
+
+# Python venv (huge, vendored deps)
+env/
+
+# All tests (~78 files) — explicitly out of scope per user choice
+tests/
+test/
+__tests__/
+*.test.*
+*.spec.*
+
+# Frontend (separate codebase, out of scope)
+frontend/
+
+# Auxiliary docs already covered by PRODUCT.md
+docs/
+
+# Sandbox / scratch scripts
+tmp_live_brain.py
+
+# Repomix dump (mirror of the source — would create duplicate nodes)
+repomix-output.md
+
+# Binary artefacts
+ledger.xlsx
+
+# Standard noise
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Don't analyze our own output
+.understand-anything/
+
+# Built-in defaults are already excluded by the scanner:
+# node_modules/, .git/, dist/, build/, *.lock, *.min.js, *.png, etc.
+
+# --- INCLUDED (everything else under repo root) ---
+# src/                    — all production code (~74 .py files)
+# requirements.txt        — package manifest
+# pytest.ini              — config
+# send_ledger.py          — top-level operational script
+# PRODUCT.md              — primary project description (used as README)
+# LANDING_HERO.md         — marketing copy (kept as document node)
+# SALES_SHEET.md          — marketing copy
+# top_securities.md       — universe reference doc

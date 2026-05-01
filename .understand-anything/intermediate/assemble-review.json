@@ -1,0 +1,16 @@
+{
+  "fixedSectionOk": true,
+  "nodesRecovered": 0,
+  "edgesRestored": 0,
+  "crossBatchEdgesAdded": 32,
+  "typesRemapped": 0,
+  "complexityRemapped": 0,
+  "notes": [
+    "The merge script report showed a clean pass-through: 173 nodes and 263 edges in, 173 nodes and 263 edges out, with no drops, no unknown types, no unknown complexity values, and no nodes missing IDs. The Fixed section was empty (no mechanical corrections were needed), which is consistent with a well-behaved LLM output. No upstream ID normalization issues to flag.",
+    "All node types are valid (file, function, class, config, document). All complexity values are one of simple/moderate/complex. No anomalies in the Fixed section.",
+    "The import map was empty because the scanner did not resolve Python relative imports. Cross-batch edge verification was performed by reading actual source files instead. 32 missing import edges were found and added — all backed by explicit `from src.*` statements in the source code.",
+    "The missing edges fell into two categories: (1) intra-module service consumption edges missing from batch outputs (e.g. agents importing from services/, brain modules importing data/database.py), and (2) entry-point wiring edges for src/main.py which imports from api/, data/, scheduler/, and brain/ modules that were analyzed in different batches.",
+    "Notable structural gaps that were filled: src/brain/per_asset_validator.py correctly imports from src/agents/orchestrator.py (cross-batch dependency); src/options chain of jobs (translation_job, commodity_job, proactive_job) all import from src/ledger/allocation_guard.py and src/data/database.py; src/options/chain_fetcher.py imports from src/broker/upstox_client.py; src/brain/ripple_expander.py imports from src/ai/llm_provider.py (uses it as a module-level alias).",
+    "The graph is structurally sound after these additions. The 263 original edges were all internally consistent — no dangling references were detected in the assembled set."
+  ]
+}

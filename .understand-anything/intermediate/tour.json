@@ -1,0 +1,80 @@
+[
+  {
+    "order": 1,
+    "title": "Application Entry Point",
+    "description": "src/main.py is the FastAPI application root — it mounts the three routers (stock, analysis, scheduler), enables CORS, and registers an on_startup hook that runs init_db() and starts the APScheduler. Reading this file first gives you a complete wiring diagram of the platform: every HTTP surface and every background subsystem is wired in one place. The Windows UTF-8 codec fix at the top of the file is a useful signal that the codebase is designed to run locally on developer machines as well as in production.",
+    "nodeIds": ["file:src/main.py"],
+    "languageLesson": "FastAPI's lifespan / startup event pattern lets you run async initialization (DB migration, scheduler boot) once before the server accepts traffic. Using @app.on_event('startup') keeps startup side-effects out of module-level code, which makes the app easier to test in isolation."
+  },
+  {
+    "order": 2,
+    "title": "Stock Analysis API Route",
+    "description": "src/api/stock_routes.py is the primary HTTP surface that a client hits when requesting a BUY/HOLD/SELL recommendation. The /analyze endpoint accepts a ticker symbol, calls the LangGraph orchestrator, and returns a fully assembled StockReport. This router also exposes the MarketScanner and Moneycontrol research endpoints. Understanding this file tells you what the system promises to callers before diving into how it delivers that promise.",
+    "nodeIds": ["file:src/api/stock_routes.py", "file:src/api/analysis_routes.py"]
+  },
+  {
+    "order": 3,
+    "title": "LangGraph Agent Orchestrator",
+    "description": "src/agents/orchestrator.py builds and executes the multi-agent StateGraph using LangGraph. It wires seven sequential nodes — ticker resolution, fundamental, technical, trend, news, decision, and research agents — compiles the graph, and invokes it for a given ticker. The _build_report() function converts the final LangGraph state into a validated Pydantic StockReport (with a raw-dict fallback on validation failure). This is the architectural centrepiece that all API traffic flows through.",
+    "nodeIds": ["file:src/agents/orchestrator.py"],
+    "languageLesson": "LangGraph's StateGraph models multi-step pipelines as a directed graph over a shared TypedDict state. Each node is a plain Python function that reads from and writes to that shared state; edges control the next node to execute. Compiling the graph with .compile() returns a runnable Pregel executor that handles node scheduling and state merging."
+  },
+  {
+    "order": 4,
+    "title": "Analyst Agents: Fundamental & Technical",
+    "description": "The fundamental agent (fundamental_agent.py) fetches financial metrics (P/E, ROE, margins, debt) from the services layer, applies a rule-based 0–10 scoring rubric, and then calls the LLM to write a narrative summary. The technical agent (technical_agent.py) follows the same pattern: it pulls OHLCV price data, calls compute_technical_indicators() to produce RSI/MACD/Bollinger/ATR values, scores them against rule-based thresholds, and generates an LLM summary. Both agents demonstrate the hybrid scoring approach: deterministic rules prevent the LLM from hallucinating scores while the LLM provides readable justification.",
+    "nodeIds": ["file:src/agents/fundamental_agent.py", "file:src/agents/technical_agent.py"],
+    "languageLesson": "The two-pass pattern (rule-based score first, LLM narrative second) is a common production LLM design principle. It makes the numeric outputs deterministic and auditable, while the LLM adds the readable 'why' that a rule system cannot generate."
+  },
+  {
+    "order": 5,
+    "title": "Decision & Research Agents",
+    "description": "The decision agent (decision_agent.py) is the final scoring step: it combines the 0–10 scores from all four analysis agents using configurable weights, produces a weighted total, then uses one LLM call to derive the final BUY/HOLD/SELL verdict with entry price, stop-loss, and target. The research agent (research_agent.py) runs only for BUY or SELL decisions and synthesises an LLM-powered research brief from Moneycontrol news and price history. Together these two agents convert raw scores into the actionable recommendation that the StockReport carries.",
+    "nodeIds": ["file:src/agents/decision_agent.py", "file:src/agents/research_agent.py"]
+  },
+  {
+    "order": 6,
+    "title": "Analysis Engine: Indicators & Trend",
+    "description": "src/analysis/technical_indicators.py is the pure-computation heart of the technical agent. It computes RSI, MACD, SMA-50/200, Bollinger Bands, ATR, volume trend, and support/resistance levels from an OHLCV DataFrame using pandas-ta with a manual NumPy EWM/rolling fallback, guaranteeing correctness even in environments where the optional dependency is absent. The companion module trend_analysis.py computes long-horizon metrics — 5-year CAGR, annualised volatility, max drawdown, and SMA-50/200 crossover trend direction — used by the trend agent. The fan-in score for these two files is lower than for the database, but their complexity is highest: they contain all the quantitative finance logic.",
+    "nodeIds": ["file:src/analysis/technical_indicators.py", "file:src/analysis/trend_analysis.py"],
+    "languageLesson": "The dual-path pattern (try pandas-ta, fall back to manual ewm/rolling) is a robustness technique for optional heavy dependencies. It also makes the module unit-testable without installing C extension packages in CI."
+  },
+  {
+    "order": 7,
+    "title": "External Data Services",
+    "description": "The services layer contains three adapters that the agents call to fetch raw data. market_data_service.py wraps yfinance (primary) and Alpha Vantage (secondary) to return normalised OHLCV DataFrames. fundamentals_service.py fetches P/E, ROE, and margin data from yfinance with FMP as enrichment. news_service.py implements a four-tier waterfall — Finnhub → NewsAPI → Moneycontrol → yfinance — returning the first non-empty result. All three adapters follow the same defensive pattern: return an empty structure rather than raise, so a single source failure does not abort the entire pipeline.",
+    "nodeIds": ["file:src/services/market_data_service.py", "file:src/services/fundamentals_service.py", "file:src/services/news_service.py"]
+  },
+  {
+    "order": 8,
+    "title": "Data Models and Persistence",
+    "description": "src/data/database.py (fan-in 18 — the most-imported file in the codebase) defines every SQLAlchemy ORM model: ScanResult, StockAnalysis, BrainCall (the central trade record), PaperTrade, ActiveThesis, EmailLog, and more. It exposes init_db() called at startup and a get_db() generator used as a FastAPI dependency. src/data/schemas.py defines the Pydantic v2 models — TechnicalAnalysis, FundamentalAnalysis, NewsSentiment, Recommendation, and StockReport — that flow between agents and out through the API. Both files are the shared vocabulary of the entire platform.",
+    "nodeIds": ["file:src/data/database.py", "file:src/data/schemas.py"],
+    "languageLesson": "SQLAlchemy's declarative_base() pattern separates schema definition (ORM classes) from connection management (engine/session). The get_db() generator as a FastAPI Depends ensures sessions are closed after each request, preventing connection leaks."
+  },
+  {
+    "order": 9,
+    "title": "Live Brain: Ripple Expander & Conflict Classifier",
+    "description": "The Brain pipeline is the autonomous, continuously running counterpart to the request-driven agent pipeline. It starts with ripple_expander.py, which takes a single news article and asks Gemini Flash (via the rate-limited LLM wrapper) to generate a 3-tier cross-asset ripple graph — e.g. 'RBI rate hike → Banking sector BUY, IT sector SELL, Gold HOLD'. The expander then enforces deterministic branching caps (3 tier-1, 2 tier-2, 1 tier-3) and conviction-threshold pruning entirely in code. conflict_classifier.py then maps each ripple node against the per-asset technical snapshot to one of three buckets: Confirmed (news and technicals agree), News-only (technicals are neutral), or Conflicted (they disagree). Only Confirmed and News-only signals advance to call emission.",
+    "nodeIds": ["file:src/brain/ripple_expander.py", "file:src/brain/conflict_classifier.py"],
+    "languageLesson": "The design principle here is LLM for open-ended reasoning, code for deterministic enforcement. The LLM proposes a rich ripple graph; the cap-and-pruning code enforces hard constraints that the LLM cannot be trusted to honour consistently. This hybrid approach is robust to LLM output variance."
+  },
+  {
+    "order": 10,
+    "title": "Live Brain: Orchestrator & Memory",
+    "description": "src/brain/orchestrator.py (fan-out 9, second-highest in the codebase) coordinates the full 9-step brain pipeline for each article: deduplication gate → ripple expansion → universe validation (universe.py checks each ripple node against the NIFTY 500 + MCX callable universe) → per-asset snapshot retrieval → conflict classification → reverse-trigger evaluation → cooldown check (memory.py) → call emission (call_emitter.py) → sector tagging. src/brain/memory.py manages the ActiveThesis lifecycle, preventing duplicate signals by checking if an open thesis for the same asset and direction exists within a 24-hour cooldown window. Together these two files encode the Brain's entire decision loop.",
+    "nodeIds": ["file:src/brain/orchestrator.py", "file:src/brain/memory.py", "file:src/brain/universe.py"]
+  },
+  {
+    "order": 11,
+    "title": "Scheduler: Job Registry",
+    "description": "src/scheduler/scheduler.py is the APScheduler factory that wires all 12 cron and interval jobs onto a single BackgroundScheduler running in the Asia/Kolkata timezone. It covers the full lifecycle: news_poll_job (5 min interval, Phase 2 brain), proactive_scan_job (market hours), instant_emit_job (opens paper trades), mark_to_market_job (hourly MTM), option_translation_job (5 min), commodity_option_emit_job, mf_scan_job (Friday 16:00 IST), daily_digest_job (17:30 IST), and more. src/scheduler/jobs.py contains the news_poll_job and proactive_scan_job implementations. Reading scheduler.py gives you the complete cadence map of everything the platform does autonomously.",
+    "nodeIds": ["file:src/scheduler/scheduler.py", "file:src/scheduler/jobs.py", "file:src/scheduler/worker.py"]
+  },
+  {
+    "order": 12,
+    "title": "Notifier: Email & Ledger",
+    "description": "The notifier layer closes the loop from call emission to human notification. notifier/jobs.py implements instant_emit_job (opens PaperTrade rows with allocation gating and sends a high-conviction email alert), mark_to_market_job (evaluates target/stop/time exits and rewrites the Excel ledger), and daily_digest_job (aggregates all calls, P&L, and portfolio equity into the end-of-day email). email_templates.py renders inline-styled HTML for both the instant call alert and the full digest. ledger_writer.py generates a 6-sheet openpyxl workbook atomically via temp-file rename. This layer is where raw BrainCall rows become INR P&L rows and readable email reports.",
+    "nodeIds": ["file:src/notifier/jobs.py", "file:src/notifier/email_templates.py", "file:src/notifier/ledger_writer.py", "file:src/notifier/ledger.py"]
+  }
+]

@@ -1,0 +1,1102 @@
+{
+  "nodes": [
+    {
+      "id": "file:src/data/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/data/__init__.py",
+      "summary": "Empty package marker that exposes the src.data namespace for database models, schemas, and vector store.",
+      "tags": ["entry-point", "barrel", "package"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/data/database.py",
+      "type": "file",
+      "name": "database.py",
+      "filePath": "src/data/database.py",
+      "summary": "Defines all SQLAlchemy ORM models (ScanResult, StockAnalysis, BrainCall, PaperTrade, EmailLog, and 10+ others) and manages SQLite/PostgreSQL engine/session lifecycle for the platform's persistence layer.",
+      "tags": ["data-model", "service", "database"],
+      "complexity": "complex",
+      "languageNotes": "Supports both SQLite (default) and PostgreSQL via DATABASE_URL env var; uses declarative_base pattern with UniqueConstraint for deduplication."
+    },
+    {
+      "id": "class:src/data/database.py:ScanResult",
+      "type": "class",
+      "name": "ScanResult",
+      "filePath": "src/data/database.py",
+      "lineRange": [29, 42],
+      "summary": "SQLAlchemy ORM model storing market scanner output with technical, fundamental, and news sentiment scores per ticker.",
+      "tags": ["data-model", "database"],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:src/data/database.py:StockAnalysis",
+      "type": "class",
+      "name": "StockAnalysis",
+      "filePath": "src/data/database.py",
+      "lineRange": [44, 67],
+      "summary": "ORM model storing full individual stock analysis results including recommendation, confidence, reasoning, and serialized JSON report.",
+      "tags": ["data-model", "database"],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:src/data/database.py:BrainCall",
+      "type": "class",
+      "name": "BrainCall",
+      "filePath": "src/data/database.py",
+      "lineRange": [112, 162],
+      "summary": "Central ORM model for brain-emitted recommendations, carrying trade parameters, tier/conflict metadata, MF and option fields, and a deduplication unique constraint.",
+      "tags": ["data-model", "database"],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:src/data/database.py:PaperTrade",
+      "type": "class",
+      "name": "PaperTrade",
+      "filePath": "src/data/database.py",
+      "lineRange": [239, 290],
+      "summary": "ORM model representing a paper (pseudo) trade lifecycle from open to close, tracking entry/exit prices, realized/unrealized P&L, and multi-asset-class metadata (equity, MF, option).",
+      "tags": ["data-model", "database"],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:src/data/database.py:ActiveThesis",
+      "type": "class",
+      "name": "ActiveThesis",
+      "filePath": "src/data/database.py",
+      "lineRange": [96, 110],
+      "summary": "ORM model tracking open investment theses for reverse-trigger and cooldown logic, with BUY/SELL direction and conviction fields.",
+      "tags": ["data-model", "database"],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:src/data/database.py:EmailLog",
+      "type": "class",
+      "name": "EmailLog",
+      "filePath": "src/data/database.py",
+      "lineRange": [292, 305],
+      "summary": "ORM model providing per-email audit trail and deduplication gate for instant call and daily digest emails.",
+      "tags": ["data-model", "database"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/data/database.py:init_db",
+      "type": "function",
+      "name": "init_db",
+      "filePath": "src/data/database.py",
+      "lineRange": [307, 310],
+      "summary": "Creates all ORM-defined database tables by calling Base.metadata.create_all; used at startup by the worker entrypoint.",
+      "tags": ["utility", "database"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/data/database.py:get_db",
+      "type": "function",
+      "name": "get_db",
+      "filePath": "src/data/database.py",
+      "lineRange": [313, 319],
+      "summary": "FastAPI dependency that yields a SQLAlchemy session and ensures it is closed after the request completes.",
+      "tags": ["api-handler", "database", "middleware"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/data/schemas.py",
+      "type": "file",
+      "name": "schemas.py",
+      "filePath": "src/data/schemas.py",
+      "summary": "Pydantic v2 models defining structured agent outputs — TechnicalAnalysis, FundamentalAnalysis, NewsSentiment, Recommendation, StockReport — used across agents, API routes, and the orchestrator.",
+      "tags": ["type-definition", "data-model", "validation"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:src/data/schemas.py:StockReport",
+      "type": "class",
+      "name": "StockReport",
+      "filePath": "src/data/schemas.py",
+      "lineRange": [98, 106],
+      "summary": "Top-level Pydantic model composing CompanyOverview, TechnicalAnalysis, FundamentalAnalysis, TrendAnalysis, NewsSentiment, Recommendation, and optional ResearchBrief into a complete stock analysis report.",
+      "tags": ["type-definition", "data-model"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/data/vector_store.py",
+      "type": "file",
+      "name": "vector_store.py",
+      "filePath": "src/data/vector_store.py",
+      "summary": "ChromaDB-backed vector store for semantic search of financial news articles, providing add, search, and ticker-filtered retrieval via sentence-transformer embeddings.",
+      "tags": ["service", "data-model", "database"],
+      "complexity": "moderate",
+      "languageNotes": "Gracefully degrades when chromadb is not installed using a HAS_CHROMADB flag pattern."
+    },
+    {
+      "id": "class:src/data/vector_store.py:VectorStore",
+      "type": "class",
+      "name": "VectorStore",
+      "filePath": "src/data/vector_store.py",
+      "lineRange": [21, 144],
+      "summary": "Wraps a ChromaDB persistent collection to store, embed, and semantically search financial news articles with optional ticker-based metadata filtering.",
+      "tags": ["service", "database", "utility"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/mf/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/mf/__init__.py",
+      "summary": "Empty package marker exposing the src.mf mutual fund subpackage namespace.",
+      "tags": ["entry-point", "barrel", "package"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/mf/job.py",
+      "type": "file",
+      "name": "job.py",
+      "filePath": "src/mf/job.py",
+      "summary": "Implements the Friday 16:00 IST MF scanner job that picks the top-1 mutual fund per active sector by Sharpe ratio and opens 90-day paper trades, emitting BrainCall rows with asset_class='mf'.",
+      "tags": ["service", "api-handler", "event-handler"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/mf/job.py:mf_scan_job",
+      "type": "function",
+      "name": "mf_scan_job",
+      "filePath": "src/mf/job.py",
+      "lineRange": [68, 114],
+      "summary": "Top-level scheduled job function that iterates active sectors, calls the MF scanner, enforces allocation caps, emits BrainCall, and opens a PaperTrade for each winning fund.",
+      "tags": ["service", "event-handler"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/mf/job.py:_emit_call",
+      "type": "function",
+      "name": "_emit_call",
+      "filePath": "src/mf/job.py",
+      "lineRange": [27, 65],
+      "summary": "Creates and persists a BrainCall row for a mutual fund pick, populating MF-specific Phase 4a columns (scheme_code, Sharpe, NAV).",
+      "tags": ["factory", "service"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/mf/nav_fetcher.py",
+      "type": "file",
+      "name": "nav_fetcher.py",
+      "filePath": "src/mf/nav_fetcher.py",
+      "summary": "Fetches mutual fund NAV data from the mfapi.in REST API with per-day in-memory caching, providing both latest NAV and historical NAV series for Sharpe computation.",
+      "tags": ["service", "utility", "api-handler"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/mf/nav_fetcher.py:get_nav",
+      "type": "function",
+      "name": "get_nav",
+      "filePath": "src/mf/nav_fetcher.py",
+      "lineRange": [43, 62],
+      "summary": "Returns the latest NAV for a mutual fund scheme, with daily in-memory caching to avoid redundant API calls.",
+      "tags": ["utility", "api-handler"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/mf/nav_fetcher.py:get_nav_history",
+      "type": "function",
+      "name": "get_nav_history",
+      "filePath": "src/mf/nav_fetcher.py",
+      "lineRange": [65, 91],
+      "summary": "Retrieves and caches the last N days of NAVs in chronological order, reversing the API's latest-first response.",
+      "tags": ["utility", "api-handler"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/mf/scanner.py",
+      "type": "file",
+      "name": "scanner.py",
+      "filePath": "src/mf/scanner.py",
+      "summary": "Computes annualised Sharpe ratios from NAV history and selects the highest-Sharpe eligible mutual fund per sector, skipping schemes with existing open positions.",
+      "tags": ["service", "utility"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/mf/scanner.py:sharpe_ratio",
+      "type": "function",
+      "name": "sharpe_ratio",
+      "filePath": "src/mf/scanner.py",
+      "lineRange": [23, 57],
+      "summary": "Computes the annualised Sharpe ratio from a chronological NAV series, requiring at least 250 days of history and using a 7% risk-free rate proxy.",
+      "tags": ["utility"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/mf/scanner.py:pick_top_for_sector",
+      "type": "function",
+      "name": "pick_top_for_sector",
+      "filePath": "src/mf/scanner.py",
+      "lineRange": [67, 107],
+      "summary": "Selects the top-1 fund by Sharpe ratio for a given sector, filtering out schemes with open positions and those with insufficient NAV history.",
+      "tags": ["utility", "service"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/mf/universe_data/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/mf/universe_data/__init__.py",
+      "summary": "Empty package marker for the mf/universe_data data directory.",
+      "tags": ["entry-point", "barrel", "package"],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:src/mf/universe_data/mf_universe.json",
+      "type": "config",
+      "name": "mf_universe.json",
+      "filePath": "src/mf/universe_data/mf_universe.json",
+      "summary": "Static curated list of 43 Indian mutual fund schemes with AMFI scheme codes, AMC names, categories (large/mid/small cap, flexi, index, hybrid, sector), and sector tags used for sector-based MF scanning.",
+      "tags": ["configuration", "data-pipeline", "schema-definition"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/mf/universe.py",
+      "type": "file",
+      "name": "universe.py",
+      "filePath": "src/mf/universe.py",
+      "summary": "Loads the static mf_universe.json at import time and exposes helpers to retrieve all schemes or filter by canonical sector name.",
+      "tags": ["utility", "data-model"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/notifier/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/notifier/__init__.py",
+      "summary": "Empty package marker exposing the src.notifier email and paper-trade notification subpackage.",
+      "tags": ["entry-point", "barrel", "package"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/notifier/email_sender.py",
+      "type": "file",
+      "name": "email_sender.py",
+      "filePath": "src/notifier/email_sender.py",
+      "summary": "SMTP plumbing that sends multipart/alternative HTML emails via Gmail with STARTTLS, reading credentials from GMAIL_SENDER_EMAIL, GMAIL_APP_PASSWORD, and EMAIL_RECIPIENT env vars.",
+      "tags": ["service", "utility", "middleware"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/notifier/email_sender.py:send_html_email",
+      "type": "function",
+      "name": "send_html_email",
+      "filePath": "src/notifier/email_sender.py",
+      "lineRange": [26, 52],
+      "summary": "Constructs and sends a multipart/alternative MIME email via Gmail SMTP; raises RuntimeError when any required credential is absent.",
+      "tags": ["service", "utility"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/notifier/email_templates.py",
+      "type": "file",
+      "name": "email_templates.py",
+      "filePath": "src/notifier/email_templates.py",
+      "summary": "Renders inline-styled HTML and plain-text email bodies for instant BrainCall notifications and the end-of-day digest including MF picks, options summary, and closed-trade P&L tables.",
+      "tags": ["utility", "serialization", "service"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/notifier/email_templates.py:render_instant_call_email",
+      "type": "function",
+      "name": "render_instant_call_email",
+      "filePath": "src/notifier/email_templates.py",
+      "lineRange": [42, 177],
+      "summary": "Builds subject, HTML body, and plain-text fallback for a single BrainCall instant notification, including tier/conflict badges, trade parameters, ripple chain, and source articles.",
+      "tags": ["utility", "serialization"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/notifier/email_templates.py:render_daily_digest_email",
+      "type": "function",
+      "name": "render_daily_digest_email",
+      "filePath": "src/notifier/email_templates.py",
+      "lineRange": [191, 412],
+      "summary": "Renders the full daily digest email with today-at-a-glance stats, per-tier/conflict call grid, MF picks, options section, closed-trade P&L table, and portfolio equity summary.",
+      "tags": ["utility", "serialization"],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:src/notifier/jobs.py",
+      "type": "file",
+      "name": "jobs.py",
+      "filePath": "src/notifier/jobs.py",
+      "summary": "Implements three Phase 3 scheduler jobs — instant_emit_job (opens paper trades and sends high-conviction email alerts), mark_to_market_job (evaluates exit triggers and updates P&L), and daily_digest_job (sends end-of-day digest email).",
+      "tags": ["service", "event-handler", "api-handler"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/notifier/jobs.py:instant_emit_job",
+      "type": "function",
+      "name": "instant_emit_job",
+      "filePath": "src/notifier/jobs.py",
+      "lineRange": [76, 211],
+      "summary": "Processes new BrainCalls without a paper trade: fetches current price, opens paper trades with allocation gating, handles REVERSE signals, and sends instant or soft-notify emails for qualifying calls.",
+      "tags": ["service", "event-handler"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/notifier/jobs.py:mark_to_market_job",
+      "type": "function",
+      "name": "mark_to_market_job",
+      "filePath": "src/notifier/jobs.py",
+      "lineRange": [214, 279],
+      "summary": "Iterates all open paper trades, fetches current prices (equity/MF/option), evaluates exit triggers, marks unrealized P&L, and rewrites the Excel ledger atomically.",
+      "tags": ["service", "event-handler"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/notifier/jobs.py:daily_digest_job",
+      "type": "function",
+      "name": "daily_digest_job",
+      "filePath": "src/notifier/jobs.py",
+      "lineRange": [286, 384],
+      "summary": "Aggregates today's BrainCalls, closed trades, open positions, and portfolio equity to render and send the daily digest email with deduplication by digest_date.",
+      "tags": ["service", "event-handler"],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:src/notifier/ledger_writer.py",
+      "type": "file",
+      "name": "ledger_writer.py",
+      "filePath": "src/notifier/ledger_writer.py",
+      "summary": "Generates a 6-sheet openpyxl workbook (Open Positions, Closed Positions, Per-Cell Summary, Daily Equity Curve, MF Picks, Options) with atomic write via temp-file rename.",
+      "tags": ["service", "serialization", "utility"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/notifier/ledger_writer.py:write_ledger_workbook",
+      "type": "function",
+      "name": "write_ledger_workbook",
+      "filePath": "src/notifier/ledger_writer.py",
+      "lineRange": [71, 86],
+      "summary": "Orchestrates the 6-sheet workbook build and performs atomic file replace via a .tmp intermediate to prevent partial writes.",
+      "tags": ["service", "utility"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/notifier/ledger.py",
+      "type": "file",
+      "name": "ledger.py",
+      "filePath": "src/notifier/ledger.py",
+      "summary": "Contains PaperTradeLedger, the pure business logic class for opening, marking-to-market, and closing paper trades with fixed INR sizing and BUY/SELL/REVERSE P&L calculation.",
+      "tags": ["service", "data-model"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:src/notifier/ledger.py:PaperTradeLedger",
+      "type": "class",
+      "name": "PaperTradeLedger",
+      "filePath": "src/notifier/ledger.py",
+      "lineRange": [29, 144],
+      "summary": "Business logic class managing paper trade lifecycle: open (idempotent on call_id), evaluate exit triggers (target/stop/time), close for REVERSE, and mark unrealized P&L against a SQLAlchemy session.",
+      "tags": ["service", "data-model"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/notifier/price_fetcher.py",
+      "type": "file",
+      "name": "price_fetcher.py",
+      "filePath": "src/notifier/price_fetcher.py",
+      "summary": "Fetches daily close prices via yfinance with per-day in-memory caching and defensive NSE ticker normalization (appending .NS to bare Indian equity tickers to avoid ADR price confusion).",
+      "tags": ["service", "utility", "api-handler"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/notifier/price_fetcher.py:get_close_price",
+      "type": "function",
+      "name": "get_close_price",
+      "filePath": "src/notifier/price_fetcher.py",
+      "lineRange": [43, 66],
+      "summary": "Returns today's close price for a ticker from yfinance, using per-day caching and normalization to prevent ADR vs NSE pricing bugs.",
+      "tags": ["utility", "api-handler"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/scheduler/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/scheduler/__init__.py",
+      "summary": "Empty package marker exposing the src.scheduler scheduling subpackage.",
+      "tags": ["entry-point", "barrel", "package"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/scheduler/jobs.py",
+      "type": "file",
+      "name": "jobs.py",
+      "filePath": "src/scheduler/jobs.py",
+      "summary": "Implements four core Phase 2 scheduler jobs: news_poll_job (news ingestion + brain pipeline), proactive_scan_job (sector-driven technical scan), thesis_expiry_job, and cache_cleanup_job.",
+      "tags": ["service", "event-handler", "api-handler"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/scheduler/jobs.py:news_poll_job",
+      "type": "function",
+      "name": "news_poll_job",
+      "filePath": "src/scheduler/jobs.py",
+      "lineRange": [31, 60],
+      "summary": "Ingests articles from all news sources, runs the LangGraph brain on each, and tags emitted BrainCalls with canonical sector names.",
+      "tags": ["service", "event-handler"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/scheduler/jobs.py:proactive_scan_job",
+      "type": "function",
+      "name": "proactive_scan_job",
+      "filePath": "src/scheduler/jobs.py",
+      "lineRange": [105, 142],
+      "summary": "Runs MarketScanner for each active sector and emits proactive BrainCalls for BUY/SELL recommendations scoring 6.5 or above.",
+      "tags": ["service", "event-handler"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/scheduler/routes.py",
+      "type": "file",
+      "name": "routes.py",
+      "filePath": "src/scheduler/routes.py",
+      "summary": "FastAPI router exposing /scheduler/* REST endpoints for scheduler status, paginated job-run history, and active-sector CRUD (GET/PUT).",
+      "tags": ["api-handler", "service"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/scheduler/scheduler.py",
+      "type": "file",
+      "name": "scheduler.py",
+      "filePath": "src/scheduler/scheduler.py",
+      "summary": "APScheduler factory that registers all 12 cron/interval jobs (Phases 2-4b-iii) on a BackgroundScheduler running in IST timezone, supporting both embedded API mode and standalone worker mode.",
+      "tags": ["service", "singleton", "middleware"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/scheduler/scheduler.py:start",
+      "type": "function",
+      "name": "start",
+      "filePath": "src/scheduler/scheduler.py",
+      "lineRange": [48, 193],
+      "summary": "Initialises and starts the APScheduler BackgroundScheduler with all 12 jobs; idempotent — returns existing scheduler on repeat calls.",
+      "tags": ["service", "singleton"],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:src/scheduler/sectors.py",
+      "type": "file",
+      "name": "sectors.py",
+      "filePath": "src/scheduler/sectors.py",
+      "summary": "Manages the canonical sector taxonomy and active-sector DB state: maps tickers to sectors, provides CRUD helpers for the active_sectors table, and seeds defaults on first run.",
+      "tags": ["service", "utility", "data-model"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/scheduler/worker.py",
+      "type": "file",
+      "name": "worker.py",
+      "filePath": "src/scheduler/worker.py",
+      "summary": "Standalone scheduler entrypoint (`python -m src.scheduler.worker`) that initialises the database, starts the APScheduler in non-embedded mode, and handles SIGINT/SIGTERM for graceful shutdown.",
+      "tags": ["entry-point", "service", "middleware"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/scheduler/worker.py:main",
+      "type": "function",
+      "name": "main",
+      "filePath": "src/scheduler/worker.py",
+      "lineRange": [25, 47],
+      "summary": "Boots the database, starts the scheduler in worker mode, logs all registered jobs, and installs signal handlers for graceful shutdown.",
+      "tags": ["entry-point", "service"],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:ScanResult",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:StockAnalysis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:BrainCall",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:PaperTrade",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:ActiveThesis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:EmailLog",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "function:src/data/database.py:init_db",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "function:src/data/database.py:get_db",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "function:src/data/database.py:init_db",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "function:src/data/database.py:get_db",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:BrainCall",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:PaperTrade",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/data/schemas.py",
+      "target": "class:src/data/schemas.py:StockReport",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/schemas.py",
+      "target": "class:src/data/schemas.py:StockReport",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/data/vector_store.py",
+      "target": "class:src/data/vector_store.py:VectorStore",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/vector_store.py",
+      "target": "class:src/data/vector_store.py:VectorStore",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "function:src/mf/job.py:mf_scan_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "function:src/mf/job.py:_emit_call",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "function:src/mf/job.py:mf_scan_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "file:src/mf/scanner.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "file:src/notifier/ledger.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "file:src/scheduler/sectors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/nav_fetcher.py",
+      "target": "function:src/mf/nav_fetcher.py:get_nav",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/mf/nav_fetcher.py",
+      "target": "function:src/mf/nav_fetcher.py:get_nav_history",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/mf/nav_fetcher.py",
+      "target": "function:src/mf/nav_fetcher.py:get_nav",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/mf/nav_fetcher.py",
+      "target": "function:src/mf/nav_fetcher.py:get_nav_history",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/mf/scanner.py",
+      "target": "function:src/mf/scanner.py:sharpe_ratio",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/mf/scanner.py",
+      "target": "function:src/mf/scanner.py:pick_top_for_sector",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/mf/scanner.py",
+      "target": "function:src/mf/scanner.py:pick_top_for_sector",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/mf/scanner.py",
+      "target": "function:src/mf/scanner.py:sharpe_ratio",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/mf/scanner.py",
+      "target": "file:src/mf/universe.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/scanner.py",
+      "target": "file:src/mf/nav_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/scanner.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/universe.py",
+      "target": "config:src/mf/universe_data/mf_universe.json",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:src/mf/universe_data/mf_universe.json",
+      "target": "file:src/mf/universe.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:src/notifier/email_sender.py",
+      "target": "function:src/notifier/email_sender.py:send_html_email",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/email_sender.py",
+      "target": "function:src/notifier/email_sender.py:send_html_email",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/email_templates.py",
+      "target": "function:src/notifier/email_templates.py:render_instant_call_email",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/email_templates.py",
+      "target": "function:src/notifier/email_templates.py:render_daily_digest_email",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/email_templates.py",
+      "target": "function:src/notifier/email_templates.py:render_instant_call_email",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/email_templates.py",
+      "target": "function:src/notifier/email_templates.py:render_daily_digest_email",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/email_templates.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "function:src/notifier/jobs.py:instant_emit_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "function:src/notifier/jobs.py:mark_to_market_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "function:src/notifier/jobs.py:daily_digest_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "function:src/notifier/jobs.py:instant_emit_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "function:src/notifier/jobs.py:mark_to_market_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "function:src/notifier/jobs.py:daily_digest_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/notifier/email_sender.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/notifier/email_templates.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/notifier/ledger.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/notifier/ledger_writer.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/mf/nav_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/notifier/price_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/ledger_writer.py",
+      "target": "function:src/notifier/ledger_writer.py:write_ledger_workbook",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/ledger_writer.py",
+      "target": "function:src/notifier/ledger_writer.py:write_ledger_workbook",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/ledger_writer.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/ledger_writer.py",
+      "target": "file:src/notifier/ledger.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/ledger.py",
+      "target": "class:src/notifier/ledger.py:PaperTradeLedger",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/ledger.py",
+      "target": "class:src/notifier/ledger.py:PaperTradeLedger",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/ledger.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/price_fetcher.py",
+      "target": "function:src/notifier/price_fetcher.py:get_close_price",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/price_fetcher.py",
+      "target": "function:src/notifier/price_fetcher.py:get_close_price",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "function:src/scheduler/jobs.py:news_poll_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "function:src/scheduler/jobs.py:proactive_scan_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "function:src/scheduler/jobs.py:news_poll_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "function:src/scheduler/jobs.py:proactive_scan_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "file:src/scheduler/sectors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/routes.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/routes.py",
+      "target": "file:src/scheduler/scheduler.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/routes.py",
+      "target": "file:src/scheduler/sectors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/scheduler.py",
+      "target": "function:src/scheduler/scheduler.py:start",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/scheduler/scheduler.py",
+      "target": "function:src/scheduler/scheduler.py:start",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/scheduler/scheduler.py",
+      "target": "file:src/scheduler/jobs.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:src/scheduler/scheduler.py",
+      "target": "file:src/notifier/jobs.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:src/scheduler/scheduler.py",
+      "target": "file:src/mf/job.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:src/scheduler/scheduler.py",
+      "target": "file:src/scheduler/sectors.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:src/scheduler/sectors.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/worker.py",
+      "target": "function:src/scheduler/worker.py:main",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/scheduler/worker.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/worker.py",
+      "target": "file:src/scheduler/scheduler.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    }
+  ]
+}

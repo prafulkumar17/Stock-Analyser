@@ -1,0 +1,4952 @@
+{
+  "version": "1.0.0",
+  "project": {
+    "name": "Stock-Analyser",
+    "languages": [
+      "python",
+      "markdown",
+      "json",
+      "config"
+    ],
+    "frameworks": [
+      "FastAPI",
+      "LangGraph",
+      "LangChain",
+      "Google Gemini",
+      "APScheduler",
+      "SQLAlchemy",
+      "ChromaDB",
+      "yfinance",
+      "Pydantic"
+    ],
+    "description": "Stock Research AI: FastAPI-based multi-agent platform delivering institutional-grade equity research (BUY/HOLD/SELL) for Indian NSE/BSE stocks and commodities, powered by LangGraph and Google Gemini.",
+    "analyzedAt": "2026-05-01T09:11:46Z",
+    "gitCommitHash": "d7fb2d80cd527bbf2434bd9871b8be70803c388d"
+  },
+  "nodes": [
+    {
+      "id": "file:src/agents/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/agents/__init__.py",
+      "summary": "Package barrel for the agents module, re-exporting the primary run_analysis pipeline function and the MarketScanner class as the public API.",
+      "tags": [
+        "entry-point",
+        "barrel",
+        "agents"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/agents/decision_agent.py",
+      "type": "file",
+      "name": "decision_agent.py",
+      "filePath": "src/agents/decision_agent.py",
+      "summary": "Decision Agent that combines fundamental, technical, trend, and news analysis outputs to produce a final weighted BUY/HOLD/SELL recommendation with entry price, stop-loss, and target using rule-based scoring then LLM reasoning.",
+      "tags": [
+        "service",
+        "api-handler",
+        "decision-making",
+        "llm"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/agents/fundamental_agent.py",
+      "type": "file",
+      "name": "fundamental_agent.py",
+      "filePath": "src/agents/fundamental_agent.py",
+      "summary": "Fundamental Analysis Agent that evaluates company financial metrics (P/E, ROE, margins, debt) using rule-based scoring plus LLM-powered narrative summary to produce a 0–10 fundamental score.",
+      "tags": [
+        "service",
+        "analysis",
+        "fundamentals",
+        "llm"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/agents/market_scanner.py",
+      "type": "file",
+      "name": "market_scanner.py",
+      "filePath": "src/agents/market_scanner.py",
+      "summary": "MarketScanner class that iterates over a stock universe, runs the full analysis pipeline on each ticker, persists results to the database, and ranks stocks by opportunity score with a formatted report.",
+      "tags": [
+        "service",
+        "batch-processing",
+        "scanner",
+        "data-model"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:src/agents/market_scanner.py:MarketScanner",
+      "type": "class",
+      "name": "MarketScanner",
+      "filePath": "src/agents/market_scanner.py",
+      "lineRange": [
+        10,
+        121
+      ],
+      "summary": "Orchestrates bulk scanning of a stock universe by running the full analysis pipeline and ranking results by opportunity score.",
+      "tags": [
+        "service",
+        "batch-processing",
+        "scanner"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/agents/news_agent.py",
+      "type": "file",
+      "name": "news_agent.py",
+      "filePath": "src/agents/news_agent.py",
+      "summary": "News Analysis Agent that fetches financial news articles, applies keyword-based baseline classification, then uses LLM sentiment analysis to produce a Bullish/Bearish/Neutral verdict and 0–10 score.",
+      "tags": [
+        "service",
+        "analysis",
+        "sentiment",
+        "llm"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/agents/orchestrator.py",
+      "type": "file",
+      "name": "orchestrator.py",
+      "filePath": "src/agents/orchestrator.py",
+      "summary": "LangGraph-based orchestrator that builds and executes a sequential multi-agent workflow (resolve ticker → fundamental → technical → trend → news → decision → research) and assembles the final StockReport.",
+      "tags": [
+        "service",
+        "orchestration",
+        "langgraph",
+        "entry-point"
+      ],
+      "complexity": "complex",
+      "languageNotes": "Uses LangGraph StateGraph with TypedDict state, wiring sequential edges between 7 analysis nodes before compiling and invoking the graph."
+    },
+    {
+      "id": "function:src/agents/orchestrator.py:build_analysis_graph",
+      "type": "function",
+      "name": "build_analysis_graph",
+      "filePath": "src/agents/orchestrator.py",
+      "lineRange": [
+        139,
+        164
+      ],
+      "summary": "Constructs and compiles the LangGraph StateGraph wiring all analysis nodes in a sequential pipeline.",
+      "tags": [
+        "factory",
+        "langgraph",
+        "orchestration"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/agents/orchestrator.py:run_analysis",
+      "type": "function",
+      "name": "run_analysis",
+      "filePath": "src/agents/orchestrator.py",
+      "lineRange": [
+        169,
+        205
+      ],
+      "summary": "Public entry point that builds and invokes the full stock analysis graph for a given ticker, returning a serialized StockReport dict.",
+      "tags": [
+        "entry-point",
+        "api-handler",
+        "orchestration"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/agents/orchestrator.py:_build_report",
+      "type": "function",
+      "name": "_build_report",
+      "filePath": "src/agents/orchestrator.py",
+      "lineRange": [
+        208,
+        304
+      ],
+      "summary": "Converts the LangGraph final state into a validated Pydantic StockReport, with a fallback to raw dict on validation failure.",
+      "tags": [
+        "serialization",
+        "data-model"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:src/agents/research_agent.py",
+      "type": "file",
+      "name": "research_agent.py",
+      "filePath": "src/agents/research_agent.py",
+      "summary": "Research Agent that runs post-decision for BUY/SELL recommendations, fetching Moneycontrol news and price data then synthesizing an LLM-powered research brief with key developments and risks.",
+      "tags": [
+        "service",
+        "research",
+        "llm",
+        "moneycontrol"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/agents/research_agent.py:run_research",
+      "type": "function",
+      "name": "run_research",
+      "filePath": "src/agents/research_agent.py",
+      "lineRange": [
+        38,
+        85
+      ],
+      "summary": "Fetches and merges Moneycontrol news and price data for a ticker, then calls the LLM to produce a structured research brief.",
+      "tags": [
+        "service",
+        "research",
+        "llm"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/agents/research_agent.py:run_commodity_research",
+      "type": "function",
+      "name": "run_commodity_research",
+      "filePath": "src/agents/research_agent.py",
+      "lineRange": [
+        88,
+        134
+      ],
+      "summary": "Researches a commodity (Gold, Crude Oil, etc.) by searching Moneycontrol with commodity name aliases and synthesizing an LLM research brief.",
+      "tags": [
+        "service",
+        "research",
+        "commodity"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/agents/technical_agent.py",
+      "type": "file",
+      "name": "technical_agent.py",
+      "filePath": "src/agents/technical_agent.py",
+      "summary": "Technical Analysis Agent that fetches historical prices, computes technical indicators (RSI, MACD, SMA, Bollinger, ATR), applies rule-based scoring, and generates an LLM-powered analysis summary.",
+      "tags": [
+        "service",
+        "analysis",
+        "technicals",
+        "llm"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/agents/trend_agent.py",
+      "type": "file",
+      "name": "trend_agent.py",
+      "filePath": "src/agents/trend_agent.py",
+      "summary": "Trend Analysis Agent that fetches 5-year price history and computes CAGR, historical volatility, max drawdown, and trend direction, then generates an LLM narrative summary.",
+      "tags": [
+        "service",
+        "analysis",
+        "trend",
+        "llm"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/ai/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/ai/__init__.py",
+      "summary": "Empty package initializer for the ai module.",
+      "tags": [
+        "barrel",
+        "entry-point"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/ai/llm_provider.py",
+      "type": "file",
+      "name": "llm_provider.py",
+      "filePath": "src/ai/llm_provider.py",
+      "summary": "LLM provider factory that configures and returns Google Gemini (gemini-2.5-flash-lite) instances with a Groq/DeepSeek fallback, with temperature presets for reasoning and summarization tasks.",
+      "tags": [
+        "service",
+        "factory",
+        "llm",
+        "configuration"
+      ],
+      "complexity": "simple",
+      "languageNotes": "Defaults to gemini-2.5-flash-lite (~1500 RPD free tier) rather than gemini-2.5-flash (~20 RPD) to avoid rate limits during multi-agent pipeline runs."
+    },
+    {
+      "id": "function:src/ai/llm_provider.py:get_llm",
+      "type": "function",
+      "name": "get_llm",
+      "filePath": "src/ai/llm_provider.py",
+      "lineRange": [
+        17,
+        53
+      ],
+      "summary": "Returns a configured LangChain ChatModel instance, preferring Gemini and falling back to Groq if no Gemini API key is set.",
+      "tags": [
+        "factory",
+        "llm",
+        "configuration"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/analysis/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/analysis/__init__.py",
+      "summary": "Empty package initializer for the analysis module.",
+      "tags": [
+        "barrel",
+        "entry-point"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/analysis/technical_indicators.py",
+      "type": "file",
+      "name": "technical_indicators.py",
+      "filePath": "src/analysis/technical_indicators.py",
+      "summary": "Computes a comprehensive set of technical indicators (RSI, MACD, SMA-50/200, Bollinger Bands, ATR, volume trend, support/resistance) from OHLCV DataFrames using pandas-ta with a manual NumPy fallback.",
+      "tags": [
+        "utility",
+        "analysis",
+        "technicals",
+        "data-processing"
+      ],
+      "complexity": "complex",
+      "languageNotes": "Dual-path implementation: uses pandas-ta when available, falls back to manual ewm/rolling calculations with NumPy — ensuring robustness in environments without the optional dependency."
+    },
+    {
+      "id": "function:src/analysis/technical_indicators.py:compute_technical_indicators",
+      "type": "function",
+      "name": "compute_technical_indicators",
+      "filePath": "src/analysis/technical_indicators.py",
+      "lineRange": [
+        17,
+        144
+      ],
+      "summary": "Computes the full suite of technical indicators from an OHLCV DataFrame, supporting both pandas-ta and manual fallback paths.",
+      "tags": [
+        "utility",
+        "analysis",
+        "technicals"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:src/analysis/trend_analysis.py",
+      "type": "file",
+      "name": "trend_analysis.py",
+      "filePath": "src/analysis/trend_analysis.py",
+      "summary": "Computes long-term market structure metrics including 5-year CAGR, annualized historical volatility, maximum drawdown, major drawdown count, trend direction (using SMA-50/200 crossover), and average correction cycle.",
+      "tags": [
+        "utility",
+        "analysis",
+        "trend",
+        "data-processing"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/analysis/trend_analysis.py:compute_trend_analysis",
+      "type": "function",
+      "name": "compute_trend_analysis",
+      "filePath": "src/analysis/trend_analysis.py",
+      "lineRange": [
+        9,
+        109
+      ],
+      "summary": "Performs comprehensive long-term trend analysis on a price DataFrame, computing CAGR, volatility, drawdowns, and trend direction.",
+      "tags": [
+        "utility",
+        "analysis",
+        "trend"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/api/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/api/__init__.py",
+      "summary": "Empty package initializer for the api module.",
+      "tags": [
+        "barrel",
+        "entry-point"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/api/analysis_routes.py",
+      "type": "file",
+      "name": "analysis_routes.py",
+      "filePath": "src/api/analysis_routes.py",
+      "summary": "FastAPI router providing individual analysis endpoints for technical, fundamental, trend, and news data per ticker, plus a Moneycontrol news search endpoint.",
+      "tags": [
+        "api-handler",
+        "service",
+        "fastapi",
+        "routes"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/api/stock_routes.py",
+      "type": "file",
+      "name": "stock_routes.py",
+      "filePath": "src/api/stock_routes.py",
+      "summary": "FastAPI router providing the primary stock analysis endpoint (full pipeline), market scanner, and standalone Moneycontrol research endpoints for both equities and commodities.",
+      "tags": [
+        "api-handler",
+        "service",
+        "fastapi",
+        "routes"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "document:PRODUCT.md",
+      "type": "document",
+      "name": "PRODUCT.md",
+      "filePath": "PRODUCT.md",
+      "summary": "Long-form product narrative describing the problem, solution, user personas, feature set, and value proposition of Stock Research AI for retail investors.",
+      "tags": [
+        "documentation",
+        "product",
+        "marketing"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "document:LANDING_HERO.md",
+      "type": "document",
+      "name": "LANDING_HERO.md",
+      "filePath": "LANDING_HERO.md",
+      "summary": "Structured landing page copy with tagged layout slots (hero, social proof, problem, solution sections) ready to drop into Webflow/Framer for the Stock Research AI product site.",
+      "tags": [
+        "documentation",
+        "marketing",
+        "copy"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "document:SALES_SHEET.md",
+      "type": "document",
+      "name": "SALES_SHEET.md",
+      "filePath": "SALES_SHEET.md",
+      "summary": "One-page sales sheet summarizing the product's feature table, differentiation points, target audience, and pricing tiers for Stock Research AI.",
+      "tags": [
+        "documentation",
+        "marketing",
+        "sales"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:top_securities.md",
+      "type": "document",
+      "name": "top_securities.md",
+      "filePath": "top_securities.md",
+      "summary": "Reference list of top Indian securities (Nifty 50, Nifty Next 50, large-cap stocks, MCX commodities, F&O instruments) with Yahoo Finance ticker symbols for use with yfinance in the scanner.",
+      "tags": [
+        "documentation",
+        "data",
+        "reference",
+        "securities"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "config:requirements.txt",
+      "type": "config",
+      "name": "requirements.txt",
+      "filePath": "requirements.txt",
+      "summary": "Python dependency manifest specifying the full stack: FastAPI, LangChain/LangGraph, Google Gemini, yfinance, pandas-ta, SQLAlchemy, ChromaDB, news APIs, and test tooling.",
+      "tags": [
+        "configuration",
+        "dependencies",
+        "build-system"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:pytest.ini",
+      "type": "config",
+      "name": "pytest.ini",
+      "filePath": "pytest.ini",
+      "summary": "Pytest configuration enabling asyncio auto mode, custom markers (integration, llm_regression, cost, property), and shorthand options for the test suite.",
+      "tags": [
+        "configuration",
+        "testing",
+        "ci-cd"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/__init__.py",
+      "summary": "Empty package init file that marks the src directory as a Python package.",
+      "tags": [
+        "entry-point",
+        "barrel",
+        "package-init"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/brain/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/brain/__init__.py",
+      "summary": "Empty package init file that marks the src/brain directory as a Python package.",
+      "tags": [
+        "entry-point",
+        "barrel",
+        "package-init"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/brain/call_emitter.py",
+      "type": "file",
+      "name": "call_emitter.py",
+      "filePath": "src/brain/call_emitter.py",
+      "summary": "Handles idempotent insertion of validated trading calls into the brain_calls database table, returning existing call IDs on duplicate constraint violations.",
+      "tags": [
+        "service",
+        "database",
+        "event-handler"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/brain/call_emitter.py:emit_call",
+      "type": "function",
+      "name": "emit_call",
+      "filePath": "src/brain/call_emitter.py",
+      "lineRange": [
+        22,
+        61
+      ],
+      "summary": "Inserts a validated Call into brain_calls; handles IntegrityError to return the existing record's call_id when a duplicate is detected.",
+      "tags": [
+        "database",
+        "idempotent",
+        "event-handler"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/brain/cli.py",
+      "type": "file",
+      "name": "cli.py",
+      "filePath": "src/brain/cli.py",
+      "summary": "Command-line interface for the brain module that loads an article fixture JSON and runs the full brain pipeline, printing all emitted call details to stdout.",
+      "tags": [
+        "entry-point",
+        "utility",
+        "cli"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/brain/cli.py:main",
+      "type": "function",
+      "name": "main",
+      "filePath": "src/brain/cli.py",
+      "lineRange": [
+        17,
+        37
+      ],
+      "summary": "CLI entry point that parses arguments, initializes the database, loads an article fixture, and runs the brain pipeline, reporting emitted calls.",
+      "tags": [
+        "entry-point",
+        "cli",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/brain/conflict_classifier.py",
+      "type": "file",
+      "name": "conflict_classifier.py",
+      "filePath": "src/brain/conflict_classifier.py",
+      "summary": "Pure rule-based classifier that maps a news direction signal and technical snapshot to a conflict bucket: Confirmed, News-only, or Conflicted.",
+      "tags": [
+        "utility",
+        "validation",
+        "service"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/brain/conflict_classifier.py:classify",
+      "type": "function",
+      "name": "classify",
+      "filePath": "src/brain/conflict_classifier.py",
+      "lineRange": [
+        37,
+        43
+      ],
+      "summary": "Classifies a ripple node against a per-asset snapshot, returning Confirmed when news and technicals agree, News-only when technicals are neutral, or Conflicted when they disagree.",
+      "tags": [
+        "utility",
+        "validation",
+        "rule-based"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/brain/memory.py",
+      "type": "file",
+      "name": "memory.py",
+      "filePath": "src/brain/memory.py",
+      "summary": "Manages per-asset thesis lifecycle (open, close, cooldown) using the ActiveThesis database table; prevents duplicate signal emissions and enables reverse-trigger detection.",
+      "tags": [
+        "service",
+        "database",
+        "state-management"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/memory.py:is_under_cooldown",
+      "type": "function",
+      "name": "is_under_cooldown",
+      "filePath": "src/brain/memory.py",
+      "lineRange": [
+        22,
+        31
+      ],
+      "summary": "Returns True if there is an open thesis for the given asset and direction opened within the last 24 hours, preventing duplicate signal emission.",
+      "tags": [
+        "validation",
+        "database",
+        "cooldown"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/brain/memory.py:open_thesis",
+      "type": "function",
+      "name": "open_thesis",
+      "filePath": "src/brain/memory.py",
+      "lineRange": [
+        44,
+        64
+      ],
+      "summary": "Creates a new open ActiveThesis record with expiry computed from time_horizon_days, returning the new thesis_id UUID string.",
+      "tags": [
+        "database",
+        "factory",
+        "state-management"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/brain/memory.py:close_thesis",
+      "type": "function",
+      "name": "close_thesis",
+      "filePath": "src/brain/memory.py",
+      "lineRange": [
+        67,
+        75
+      ],
+      "summary": "Marks an open thesis as closed with a given status code and records the call_id that triggered the closure.",
+      "tags": [
+        "database",
+        "state-management",
+        "event-handler"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/brain/news_ingestion.py",
+      "type": "file",
+      "name": "news_ingestion.py",
+      "filePath": "src/brain/news_ingestion.py",
+      "summary": "Aggregates news articles from RSS feeds (ET, Mint, Business Standard, Moneycontrol), GDELT 2.0, and NSE corporate filings, deduplicating against the processed_articles database table.",
+      "tags": [
+        "service",
+        "data-pipeline",
+        "api-handler"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/brain/news_ingestion.py:fetch_rss_bundle",
+      "type": "function",
+      "name": "fetch_rss_bundle",
+      "filePath": "src/brain/news_ingestion.py",
+      "lineRange": [
+        36,
+        73
+      ],
+      "summary": "Fetches and normalizes articles from a configurable RSS feed bundle; per-feed errors are swallowed so a single failing source does not abort the batch.",
+      "tags": [
+        "data-pipeline",
+        "api-handler",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/news_ingestion.py:fetch_gdelt",
+      "type": "function",
+      "name": "fetch_gdelt",
+      "filePath": "src/brain/news_ingestion.py",
+      "lineRange": [
+        79,
+        134
+      ],
+      "summary": "Fetches articles from the GDELT 2.0 Doc API with India-focused default query, handling rate-limit 429 responses gracefully by returning an empty list.",
+      "tags": [
+        "data-pipeline",
+        "api-handler",
+        "external-api"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/news_ingestion.py:fetch_nse_filings",
+      "type": "function",
+      "name": "fetch_nse_filings",
+      "filePath": "src/brain/news_ingestion.py",
+      "lineRange": [
+        146,
+        192
+      ],
+      "summary": "Fetches recent corporate announcements from the NSE API, normalizing the symbol, subject, and attachment body into Article records.",
+      "tags": [
+        "data-pipeline",
+        "api-handler",
+        "external-api"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/news_ingestion.py:ingest_all",
+      "type": "function",
+      "name": "ingest_all",
+      "filePath": "src/brain/news_ingestion.py",
+      "lineRange": [
+        195,
+        222
+      ],
+      "summary": "Pulls from all news sources, performs in-batch and database-level deduplication, and returns only articles that have not yet been processed.",
+      "tags": [
+        "data-pipeline",
+        "service",
+        "deduplication"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/brain/orchestrator.py",
+      "type": "file",
+      "name": "orchestrator.py",
+      "filePath": "src/brain/orchestrator.py",
+      "summary": "Central brain pipeline coordinator that sequences ripple expansion, universe validation, per-asset snapshot retrieval, conflict classification, reverse trigger evaluation, cooldown checks, and idempotent call emission for each incoming news article.",
+      "tags": [
+        "service",
+        "orchestration",
+        "api-handler"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/brain/orchestrator.py:run_brain_for_article",
+      "type": "function",
+      "name": "run_brain_for_article",
+      "filePath": "src/brain/orchestrator.py",
+      "lineRange": [
+        122,
+        218
+      ],
+      "summary": "Executes the full 9-step brain pipeline for a single article — from dedup gate through ripple expansion, validation, conflict classification, memory check, and call emission — returning a list of emitted call IDs.",
+      "tags": [
+        "service",
+        "orchestration",
+        "event-handler"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/brain/orchestrator.py:run_brain_batch",
+      "type": "function",
+      "name": "run_brain_batch",
+      "filePath": "src/brain/orchestrator.py",
+      "lineRange": [
+        221,
+        226
+      ],
+      "summary": "Convenience wrapper that processes a list of articles sequentially through run_brain_for_article, returning a mapping of article_id to emitted call IDs.",
+      "tags": [
+        "service",
+        "utility",
+        "batch-processing"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/brain/per_asset_validator.py",
+      "type": "file",
+      "name": "per_asset_validator.py",
+      "filePath": "src/brain/per_asset_validator.py",
+      "summary": "Wraps the full analysis pipeline (fundamental + technical + decision) with a 4-hour database cache per ticker, mapping run_analysis output to a PerAssetSnapshot Pydantic model.",
+      "tags": [
+        "service",
+        "cache",
+        "validation"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/per_asset_validator.py:get_snapshot",
+      "type": "function",
+      "name": "get_snapshot",
+      "filePath": "src/brain/per_asset_validator.py",
+      "lineRange": [
+        51,
+        78
+      ],
+      "summary": "Returns a PerAssetSnapshot for a ticker from a 4-hour DB cache or by calling run_analysis and upserting the result into the cache.",
+      "tags": [
+        "cache",
+        "service",
+        "data-model"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/brain/rate_limiter.py",
+      "type": "file",
+      "name": "rate_limiter.py",
+      "filePath": "src/brain/rate_limiter.py",
+      "summary": "Provides a thread-safe token-bucket rate limiter and a wrapping LLM class with exponential-backoff retry, pacing Gemini Flash calls at 12 RPM and Flash-Lite at 25 RPM.",
+      "tags": [
+        "service",
+        "middleware",
+        "singleton"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:src/brain/rate_limiter.py:TokenBucket",
+      "type": "class",
+      "name": "TokenBucket",
+      "filePath": "src/brain/rate_limiter.py",
+      "lineRange": [
+        11,
+        46
+      ],
+      "summary": "Thread-safe token-bucket implementation that refills at a configurable rate per minute; supports both non-blocking try_consume and blocking wait_and_consume.",
+      "tags": [
+        "concurrency",
+        "rate-limiting",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:src/brain/rate_limiter.py:RateLimitedLLM",
+      "type": "class",
+      "name": "RateLimitedLLM",
+      "filePath": "src/brain/rate_limiter.py",
+      "lineRange": [
+        54,
+        77
+      ],
+      "summary": "LLM wrapper that gates each invocation through a TokenBucket and retries on 429/quota errors with exponential backoff, raising RuntimeError after max retries.",
+      "tags": [
+        "middleware",
+        "rate-limiting",
+        "wrapper"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/brain/reverse_trigger.py",
+      "type": "file",
+      "name": "reverse_trigger.py",
+      "filePath": "src/brain/reverse_trigger.py",
+      "summary": "Detects when a new high-conviction tier-1 signal contradicts an existing open thesis by making a single LLM call to decide whether to emit a REVERSE trading signal.",
+      "tags": [
+        "service",
+        "event-handler",
+        "llm-integration"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/reverse_trigger.py:check_for_reverse",
+      "type": "function",
+      "name": "check_for_reverse",
+      "filePath": "src/brain/reverse_trigger.py",
+      "lineRange": [
+        31,
+        78
+      ],
+      "summary": "Checks whether a tier-1 ripple node with sufficient conviction contradicts an existing open thesis, using one LLM call to confirm and returning structured reverse decision metadata.",
+      "tags": [
+        "llm-integration",
+        "event-handler",
+        "validation"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/brain/ripple_expander.py",
+      "type": "file",
+      "name": "ripple_expander.py",
+      "filePath": "src/brain/ripple_expander.py",
+      "summary": "Expands a news article into a 3-tier ripple graph of cross-asset effects via a single LLM call, then enforces branching caps and conviction-based pruning entirely in code.",
+      "tags": [
+        "service",
+        "llm-integration",
+        "data-pipeline"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/brain/ripple_expander.py:expand_ripples",
+      "type": "function",
+      "name": "expand_ripples",
+      "filePath": "src/brain/ripple_expander.py",
+      "lineRange": [
+        52,
+        74
+      ],
+      "summary": "Sends an article to Gemini Flash via rate-limited LLM, parses the JSON response into a RippleGraph, and applies deterministic caps and conviction pruning.",
+      "tags": [
+        "llm-integration",
+        "service",
+        "data-pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/ripple_expander.py:_apply_caps_and_pruning",
+      "type": "function",
+      "name": "_apply_caps_and_pruning",
+      "filePath": "src/brain/ripple_expander.py",
+      "lineRange": [
+        118,
+        173
+      ],
+      "summary": "Enforces tier branching caps (3/2/1) and conviction pruning thresholds across all three tiers, remapping parent indices after pruning to maintain graph consistency.",
+      "tags": [
+        "utility",
+        "validation",
+        "data-pipeline"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:src/brain/schemas.py",
+      "type": "file",
+      "name": "schemas.py",
+      "filePath": "src/brain/schemas.py",
+      "summary": "Defines all Pydantic data models for the brain module including Article, RippleNode, RippleGraph (with branching cap validators), PerAssetSnapshot, Call, and Thesis.",
+      "tags": [
+        "type-definition",
+        "data-model",
+        "validation"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/brain/universe_data/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/brain/universe_data/__init__.py",
+      "summary": "Empty package init file marking src/brain/universe_data as a Python package.",
+      "tags": [
+        "barrel",
+        "package-init"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:src/brain/universe_data/mcx_commodities.json",
+      "type": "config",
+      "name": "mcx_commodities.json",
+      "filePath": "src/brain/universe_data/mcx_commodities.json",
+      "summary": "Static data file listing 10 MCX commodity symbols (Gold, Silver, Crude Oil, etc.) with their display names and alternative alias strings used by the universe validator.",
+      "tags": [
+        "configuration",
+        "data-model",
+        "universe"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:src/brain/universe_data/nifty500.json",
+      "type": "config",
+      "name": "nifty500.json",
+      "filePath": "src/brain/universe_data/nifty500.json",
+      "summary": "Starter subset of NIFTY 500 NSE ticker symbols used as the core callable equity universe for brain signal validation.",
+      "tags": [
+        "configuration",
+        "data-model",
+        "universe"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:src/brain/universe_data/sectors.json",
+      "type": "config",
+      "name": "sectors.json",
+      "filePath": "src/brain/universe_data/sectors.json",
+      "summary": "Static mapping of NSE ticker symbols to sector classifications (IT, Banking, Energy, etc.) and the list of supported sector names.",
+      "tags": [
+        "configuration",
+        "data-model",
+        "universe"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/brain/universe.py",
+      "type": "file",
+      "name": "universe.py",
+      "filePath": "src/brain/universe.py",
+      "summary": "Validates LLM-generated asset hints against the callable universe (NIFTY 500 + MCX list), falling back to a 30-day yfinance volume gate for off-list tickers and logging hallucinated hints to ValidationFailure.",
+      "tags": [
+        "validation",
+        "service",
+        "data-pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/brain/universe.py:validate_assets",
+      "type": "function",
+      "name": "validate_assets",
+      "filePath": "src/brain/universe.py",
+      "lineRange": [
+        91,
+        119
+      ],
+      "summary": "Filters a list of RippleNodes to those with callable assets, checking core universe membership, ticker-shape nomination via yfinance, or logging natural-language hints as unresolved failures.",
+      "tags": [
+        "validation",
+        "service",
+        "filtering"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/broker/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/broker/__init__.py",
+      "summary": "Empty package init file marking src/broker as a Python package.",
+      "tags": [
+        "barrel",
+        "package-init"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/broker/upstox_client.py",
+      "type": "file",
+      "name": "upstox_client.py",
+      "filePath": "src/broker/upstox_client.py",
+      "summary": "REST client for the Upstox broker API providing option chain retrieval, spot price lookup, and expiry listing; reads the access token from env on each call and never raises on failure.",
+      "tags": [
+        "api-handler",
+        "service",
+        "external-api"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/broker/upstox_client.py:get_chain_for_expiry",
+      "type": "function",
+      "name": "get_chain_for_expiry",
+      "filePath": "src/broker/upstox_client.py",
+      "lineRange": [
+        37,
+        65
+      ],
+      "summary": "Fetches the full option chain for an instrument and expiry date from Upstox, returning parsed JSON or None on any HTTP or network failure.",
+      "tags": [
+        "api-handler",
+        "external-api",
+        "options"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/broker/upstox_client.py:get_spot",
+      "type": "function",
+      "name": "get_spot",
+      "filePath": "src/broker/upstox_client.py",
+      "lineRange": [
+        68,
+        105
+      ],
+      "summary": "Retrieves the last-traded price for an instrument key from the Upstox market-quote LTP endpoint, returning a float or None on failure.",
+      "tags": [
+        "api-handler",
+        "external-api",
+        "price-data"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/broker/upstox_client.py:get_expiries",
+      "type": "function",
+      "name": "get_expiries",
+      "filePath": "src/broker/upstox_client.py",
+      "lineRange": [
+        108,
+        146
+      ],
+      "summary": "Fetches and deduplicates available option expiry dates for an instrument from Upstox, returning a sorted list of date objects.",
+      "tags": [
+        "api-handler",
+        "external-api",
+        "options"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/broker/upstox_login.py",
+      "type": "file",
+      "name": "upstox_login.py",
+      "filePath": "src/broker/upstox_login.py",
+      "summary": "Full OAuth2 authorization code flow CLI for Upstox: opens browser, spins up a local callback server, exchanges the code for a token, and atomically rewrites UPSTOX_ACCESS_TOKEN in .env.",
+      "tags": [
+        "utility",
+        "security",
+        "entry-point"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/broker/upstox_login.py:run_login",
+      "type": "function",
+      "name": "run_login",
+      "filePath": "src/broker/upstox_login.py",
+      "lineRange": [
+        165,
+        203
+      ],
+      "summary": "Orchestrates the full OAuth dance: reads credentials from .env, opens the Upstox authorization URL in a browser, waits for the redirect callback, exchanges code for token, and updates .env.",
+      "tags": [
+        "security",
+        "oauth",
+        "entry-point"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/broker/upstox_login.py:exchange_code_for_token",
+      "type": "function",
+      "name": "exchange_code_for_token",
+      "filePath": "src/broker/upstox_login.py",
+      "lineRange": [
+        66,
+        104
+      ],
+      "summary": "POSTs the OAuth authorization code to Upstox token endpoint and returns the access_token string, printing safe error summaries to stderr on failure.",
+      "tags": [
+        "security",
+        "oauth",
+        "api-handler"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/ledger/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/ledger/__init__.py",
+      "summary": "Empty package init file marking src/ledger as a Python package.",
+      "tags": [
+        "barrel",
+        "package-init"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/ledger/allocation_guard.py",
+      "type": "file",
+      "name": "allocation_guard.py",
+      "filePath": "src/ledger/allocation_guard.py",
+      "summary": "Enforces per-asset-class capital allocation caps (60% equity / 20% MF / 20% options) for the paper trading ledger, querying current open notional and gating new trade entries.",
+      "tags": [
+        "validation",
+        "service",
+        "risk-management"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/ledger/allocation_guard.py:can_open",
+      "type": "function",
+      "name": "can_open",
+      "filePath": "src/ledger/allocation_guard.py",
+      "lineRange": [
+        68,
+        79
+      ],
+      "summary": "Returns True if opening a new trade of the given notional in the given asset class would stay within the per-class cap, and False otherwise.",
+      "tags": [
+        "validation",
+        "risk-management",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:send_ledger.py",
+      "type": "file",
+      "name": "send_ledger.py",
+      "filePath": "send_ledger.py",
+      "summary": "One-shot script that reads ledger.xlsx from the project root and emails it as an attachment via Gmail SMTP using credentials from environment variables.",
+      "tags": [
+        "script",
+        "utility",
+        "notification"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/data/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/data/__init__.py",
+      "summary": "Empty package marker that exposes the src.data namespace for database models, schemas, and vector store.",
+      "tags": [
+        "entry-point",
+        "barrel",
+        "package"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/data/database.py",
+      "type": "file",
+      "name": "database.py",
+      "filePath": "src/data/database.py",
+      "summary": "Defines all SQLAlchemy ORM models (ScanResult, StockAnalysis, BrainCall, PaperTrade, EmailLog, and 10+ others) and manages SQLite/PostgreSQL engine/session lifecycle for the platform's persistence layer.",
+      "tags": [
+        "data-model",
+        "service",
+        "database"
+      ],
+      "complexity": "complex",
+      "languageNotes": "Supports both SQLite (default) and PostgreSQL via DATABASE_URL env var; uses declarative_base pattern with UniqueConstraint for deduplication."
+    },
+    {
+      "id": "class:src/data/database.py:ScanResult",
+      "type": "class",
+      "name": "ScanResult",
+      "filePath": "src/data/database.py",
+      "lineRange": [
+        29,
+        42
+      ],
+      "summary": "SQLAlchemy ORM model storing market scanner output with technical, fundamental, and news sentiment scores per ticker.",
+      "tags": [
+        "data-model",
+        "database"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:src/data/database.py:StockAnalysis",
+      "type": "class",
+      "name": "StockAnalysis",
+      "filePath": "src/data/database.py",
+      "lineRange": [
+        44,
+        67
+      ],
+      "summary": "ORM model storing full individual stock analysis results including recommendation, confidence, reasoning, and serialized JSON report.",
+      "tags": [
+        "data-model",
+        "database"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:src/data/database.py:BrainCall",
+      "type": "class",
+      "name": "BrainCall",
+      "filePath": "src/data/database.py",
+      "lineRange": [
+        112,
+        162
+      ],
+      "summary": "Central ORM model for brain-emitted recommendations, carrying trade parameters, tier/conflict metadata, MF and option fields, and a deduplication unique constraint.",
+      "tags": [
+        "data-model",
+        "database"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:src/data/database.py:PaperTrade",
+      "type": "class",
+      "name": "PaperTrade",
+      "filePath": "src/data/database.py",
+      "lineRange": [
+        239,
+        290
+      ],
+      "summary": "ORM model representing a paper (pseudo) trade lifecycle from open to close, tracking entry/exit prices, realized/unrealized P&L, and multi-asset-class metadata (equity, MF, option).",
+      "tags": [
+        "data-model",
+        "database"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:src/data/database.py:ActiveThesis",
+      "type": "class",
+      "name": "ActiveThesis",
+      "filePath": "src/data/database.py",
+      "lineRange": [
+        96,
+        110
+      ],
+      "summary": "ORM model tracking open investment theses for reverse-trigger and cooldown logic, with BUY/SELL direction and conviction fields.",
+      "tags": [
+        "data-model",
+        "database"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:src/data/database.py:EmailLog",
+      "type": "class",
+      "name": "EmailLog",
+      "filePath": "src/data/database.py",
+      "lineRange": [
+        292,
+        305
+      ],
+      "summary": "ORM model providing per-email audit trail and deduplication gate for instant call and daily digest emails.",
+      "tags": [
+        "data-model",
+        "database"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/data/database.py:init_db",
+      "type": "function",
+      "name": "init_db",
+      "filePath": "src/data/database.py",
+      "lineRange": [
+        307,
+        310
+      ],
+      "summary": "Creates all ORM-defined database tables by calling Base.metadata.create_all; used at startup by the worker entrypoint.",
+      "tags": [
+        "utility",
+        "database"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/data/database.py:get_db",
+      "type": "function",
+      "name": "get_db",
+      "filePath": "src/data/database.py",
+      "lineRange": [
+        313,
+        319
+      ],
+      "summary": "FastAPI dependency that yields a SQLAlchemy session and ensures it is closed after the request completes.",
+      "tags": [
+        "api-handler",
+        "database",
+        "middleware"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/data/schemas.py",
+      "type": "file",
+      "name": "schemas.py",
+      "filePath": "src/data/schemas.py",
+      "summary": "Pydantic v2 models defining structured agent outputs — TechnicalAnalysis, FundamentalAnalysis, NewsSentiment, Recommendation, StockReport — used across agents, API routes, and the orchestrator.",
+      "tags": [
+        "type-definition",
+        "data-model",
+        "validation"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:src/data/schemas.py:StockReport",
+      "type": "class",
+      "name": "StockReport",
+      "filePath": "src/data/schemas.py",
+      "lineRange": [
+        98,
+        106
+      ],
+      "summary": "Top-level Pydantic model composing CompanyOverview, TechnicalAnalysis, FundamentalAnalysis, TrendAnalysis, NewsSentiment, Recommendation, and optional ResearchBrief into a complete stock analysis report.",
+      "tags": [
+        "type-definition",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/data/vector_store.py",
+      "type": "file",
+      "name": "vector_store.py",
+      "filePath": "src/data/vector_store.py",
+      "summary": "ChromaDB-backed vector store for semantic search of financial news articles, providing add, search, and ticker-filtered retrieval via sentence-transformer embeddings.",
+      "tags": [
+        "service",
+        "data-model",
+        "database"
+      ],
+      "complexity": "moderate",
+      "languageNotes": "Gracefully degrades when chromadb is not installed using a HAS_CHROMADB flag pattern."
+    },
+    {
+      "id": "class:src/data/vector_store.py:VectorStore",
+      "type": "class",
+      "name": "VectorStore",
+      "filePath": "src/data/vector_store.py",
+      "lineRange": [
+        21,
+        144
+      ],
+      "summary": "Wraps a ChromaDB persistent collection to store, embed, and semantically search financial news articles with optional ticker-based metadata filtering.",
+      "tags": [
+        "service",
+        "database",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/mf/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/mf/__init__.py",
+      "summary": "Empty package marker exposing the src.mf mutual fund subpackage namespace.",
+      "tags": [
+        "entry-point",
+        "barrel",
+        "package"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/mf/job.py",
+      "type": "file",
+      "name": "job.py",
+      "filePath": "src/mf/job.py",
+      "summary": "Implements the Friday 16:00 IST MF scanner job that picks the top-1 mutual fund per active sector by Sharpe ratio and opens 90-day paper trades, emitting BrainCall rows with asset_class='mf'.",
+      "tags": [
+        "service",
+        "api-handler",
+        "event-handler"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/mf/job.py:mf_scan_job",
+      "type": "function",
+      "name": "mf_scan_job",
+      "filePath": "src/mf/job.py",
+      "lineRange": [
+        68,
+        114
+      ],
+      "summary": "Top-level scheduled job function that iterates active sectors, calls the MF scanner, enforces allocation caps, emits BrainCall, and opens a PaperTrade for each winning fund.",
+      "tags": [
+        "service",
+        "event-handler"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/mf/job.py:_emit_call",
+      "type": "function",
+      "name": "_emit_call",
+      "filePath": "src/mf/job.py",
+      "lineRange": [
+        27,
+        65
+      ],
+      "summary": "Creates and persists a BrainCall row for a mutual fund pick, populating MF-specific Phase 4a columns (scheme_code, Sharpe, NAV).",
+      "tags": [
+        "factory",
+        "service"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/mf/nav_fetcher.py",
+      "type": "file",
+      "name": "nav_fetcher.py",
+      "filePath": "src/mf/nav_fetcher.py",
+      "summary": "Fetches mutual fund NAV data from the mfapi.in REST API with per-day in-memory caching, providing both latest NAV and historical NAV series for Sharpe computation.",
+      "tags": [
+        "service",
+        "utility",
+        "api-handler"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/mf/nav_fetcher.py:get_nav",
+      "type": "function",
+      "name": "get_nav",
+      "filePath": "src/mf/nav_fetcher.py",
+      "lineRange": [
+        43,
+        62
+      ],
+      "summary": "Returns the latest NAV for a mutual fund scheme, with daily in-memory caching to avoid redundant API calls.",
+      "tags": [
+        "utility",
+        "api-handler"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/mf/nav_fetcher.py:get_nav_history",
+      "type": "function",
+      "name": "get_nav_history",
+      "filePath": "src/mf/nav_fetcher.py",
+      "lineRange": [
+        65,
+        91
+      ],
+      "summary": "Retrieves and caches the last N days of NAVs in chronological order, reversing the API's latest-first response.",
+      "tags": [
+        "utility",
+        "api-handler"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/mf/scanner.py",
+      "type": "file",
+      "name": "scanner.py",
+      "filePath": "src/mf/scanner.py",
+      "summary": "Computes annualised Sharpe ratios from NAV history and selects the highest-Sharpe eligible mutual fund per sector, skipping schemes with existing open positions.",
+      "tags": [
+        "service",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/mf/scanner.py:sharpe_ratio",
+      "type": "function",
+      "name": "sharpe_ratio",
+      "filePath": "src/mf/scanner.py",
+      "lineRange": [
+        23,
+        57
+      ],
+      "summary": "Computes the annualised Sharpe ratio from a chronological NAV series, requiring at least 250 days of history and using a 7% risk-free rate proxy.",
+      "tags": [
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/mf/scanner.py:pick_top_for_sector",
+      "type": "function",
+      "name": "pick_top_for_sector",
+      "filePath": "src/mf/scanner.py",
+      "lineRange": [
+        67,
+        107
+      ],
+      "summary": "Selects the top-1 fund by Sharpe ratio for a given sector, filtering out schemes with open positions and those with insufficient NAV history.",
+      "tags": [
+        "utility",
+        "service"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/mf/universe_data/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/mf/universe_data/__init__.py",
+      "summary": "Empty package marker for the mf/universe_data data directory.",
+      "tags": [
+        "entry-point",
+        "barrel",
+        "package"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:src/mf/universe_data/mf_universe.json",
+      "type": "config",
+      "name": "mf_universe.json",
+      "filePath": "src/mf/universe_data/mf_universe.json",
+      "summary": "Static curated list of 43 Indian mutual fund schemes with AMFI scheme codes, AMC names, categories (large/mid/small cap, flexi, index, hybrid, sector), and sector tags used for sector-based MF scanning.",
+      "tags": [
+        "configuration",
+        "data-pipeline",
+        "schema-definition"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/mf/universe.py",
+      "type": "file",
+      "name": "universe.py",
+      "filePath": "src/mf/universe.py",
+      "summary": "Loads the static mf_universe.json at import time and exposes helpers to retrieve all schemes or filter by canonical sector name.",
+      "tags": [
+        "utility",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/notifier/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/notifier/__init__.py",
+      "summary": "Empty package marker exposing the src.notifier email and paper-trade notification subpackage.",
+      "tags": [
+        "entry-point",
+        "barrel",
+        "package"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/notifier/email_sender.py",
+      "type": "file",
+      "name": "email_sender.py",
+      "filePath": "src/notifier/email_sender.py",
+      "summary": "SMTP plumbing that sends multipart/alternative HTML emails via Gmail with STARTTLS, reading credentials from GMAIL_SENDER_EMAIL, GMAIL_APP_PASSWORD, and EMAIL_RECIPIENT env vars.",
+      "tags": [
+        "service",
+        "utility",
+        "middleware"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/notifier/email_sender.py:send_html_email",
+      "type": "function",
+      "name": "send_html_email",
+      "filePath": "src/notifier/email_sender.py",
+      "lineRange": [
+        26,
+        52
+      ],
+      "summary": "Constructs and sends a multipart/alternative MIME email via Gmail SMTP; raises RuntimeError when any required credential is absent.",
+      "tags": [
+        "service",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/notifier/email_templates.py",
+      "type": "file",
+      "name": "email_templates.py",
+      "filePath": "src/notifier/email_templates.py",
+      "summary": "Renders inline-styled HTML and plain-text email bodies for instant BrainCall notifications and the end-of-day digest including MF picks, options summary, and closed-trade P&L tables.",
+      "tags": [
+        "utility",
+        "serialization",
+        "service"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/notifier/email_templates.py:render_instant_call_email",
+      "type": "function",
+      "name": "render_instant_call_email",
+      "filePath": "src/notifier/email_templates.py",
+      "lineRange": [
+        42,
+        177
+      ],
+      "summary": "Builds subject, HTML body, and plain-text fallback for a single BrainCall instant notification, including tier/conflict badges, trade parameters, ripple chain, and source articles.",
+      "tags": [
+        "utility",
+        "serialization"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/notifier/email_templates.py:render_daily_digest_email",
+      "type": "function",
+      "name": "render_daily_digest_email",
+      "filePath": "src/notifier/email_templates.py",
+      "lineRange": [
+        191,
+        412
+      ],
+      "summary": "Renders the full daily digest email with today-at-a-glance stats, per-tier/conflict call grid, MF picks, options section, closed-trade P&L table, and portfolio equity summary.",
+      "tags": [
+        "utility",
+        "serialization"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:src/notifier/jobs.py",
+      "type": "file",
+      "name": "jobs.py",
+      "filePath": "src/notifier/jobs.py",
+      "summary": "Implements three Phase 3 scheduler jobs — instant_emit_job (opens paper trades and sends high-conviction email alerts), mark_to_market_job (evaluates exit triggers and updates P&L), and daily_digest_job (sends end-of-day digest email).",
+      "tags": [
+        "service",
+        "event-handler",
+        "api-handler"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/notifier/jobs.py:instant_emit_job",
+      "type": "function",
+      "name": "instant_emit_job",
+      "filePath": "src/notifier/jobs.py",
+      "lineRange": [
+        76,
+        211
+      ],
+      "summary": "Processes new BrainCalls without a paper trade: fetches current price, opens paper trades with allocation gating, handles REVERSE signals, and sends instant or soft-notify emails for qualifying calls.",
+      "tags": [
+        "service",
+        "event-handler"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/notifier/jobs.py:mark_to_market_job",
+      "type": "function",
+      "name": "mark_to_market_job",
+      "filePath": "src/notifier/jobs.py",
+      "lineRange": [
+        214,
+        279
+      ],
+      "summary": "Iterates all open paper trades, fetches current prices (equity/MF/option), evaluates exit triggers, marks unrealized P&L, and rewrites the Excel ledger atomically.",
+      "tags": [
+        "service",
+        "event-handler"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/notifier/jobs.py:daily_digest_job",
+      "type": "function",
+      "name": "daily_digest_job",
+      "filePath": "src/notifier/jobs.py",
+      "lineRange": [
+        286,
+        384
+      ],
+      "summary": "Aggregates today's BrainCalls, closed trades, open positions, and portfolio equity to render and send the daily digest email with deduplication by digest_date.",
+      "tags": [
+        "service",
+        "event-handler"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:src/notifier/ledger_writer.py",
+      "type": "file",
+      "name": "ledger_writer.py",
+      "filePath": "src/notifier/ledger_writer.py",
+      "summary": "Generates a 6-sheet openpyxl workbook (Open Positions, Closed Positions, Per-Cell Summary, Daily Equity Curve, MF Picks, Options) with atomic write via temp-file rename.",
+      "tags": [
+        "service",
+        "serialization",
+        "utility"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/notifier/ledger_writer.py:write_ledger_workbook",
+      "type": "function",
+      "name": "write_ledger_workbook",
+      "filePath": "src/notifier/ledger_writer.py",
+      "lineRange": [
+        71,
+        86
+      ],
+      "summary": "Orchestrates the 6-sheet workbook build and performs atomic file replace via a .tmp intermediate to prevent partial writes.",
+      "tags": [
+        "service",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/notifier/ledger.py",
+      "type": "file",
+      "name": "ledger.py",
+      "filePath": "src/notifier/ledger.py",
+      "summary": "Contains PaperTradeLedger, the pure business logic class for opening, marking-to-market, and closing paper trades with fixed INR sizing and BUY/SELL/REVERSE P&L calculation.",
+      "tags": [
+        "service",
+        "data-model"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:src/notifier/ledger.py:PaperTradeLedger",
+      "type": "class",
+      "name": "PaperTradeLedger",
+      "filePath": "src/notifier/ledger.py",
+      "lineRange": [
+        29,
+        144
+      ],
+      "summary": "Business logic class managing paper trade lifecycle: open (idempotent on call_id), evaluate exit triggers (target/stop/time), close for REVERSE, and mark unrealized P&L against a SQLAlchemy session.",
+      "tags": [
+        "service",
+        "data-model"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/notifier/price_fetcher.py",
+      "type": "file",
+      "name": "price_fetcher.py",
+      "filePath": "src/notifier/price_fetcher.py",
+      "summary": "Fetches daily close prices via yfinance with per-day in-memory caching and defensive NSE ticker normalization (appending .NS to bare Indian equity tickers to avoid ADR price confusion).",
+      "tags": [
+        "service",
+        "utility",
+        "api-handler"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/notifier/price_fetcher.py:get_close_price",
+      "type": "function",
+      "name": "get_close_price",
+      "filePath": "src/notifier/price_fetcher.py",
+      "lineRange": [
+        43,
+        66
+      ],
+      "summary": "Returns today's close price for a ticker from yfinance, using per-day caching and normalization to prevent ADR vs NSE pricing bugs.",
+      "tags": [
+        "utility",
+        "api-handler"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/scheduler/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/scheduler/__init__.py",
+      "summary": "Empty package marker exposing the src.scheduler scheduling subpackage.",
+      "tags": [
+        "entry-point",
+        "barrel",
+        "package"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/scheduler/jobs.py",
+      "type": "file",
+      "name": "jobs.py",
+      "filePath": "src/scheduler/jobs.py",
+      "summary": "Implements four core Phase 2 scheduler jobs: news_poll_job (news ingestion + brain pipeline), proactive_scan_job (sector-driven technical scan), thesis_expiry_job, and cache_cleanup_job.",
+      "tags": [
+        "service",
+        "event-handler",
+        "api-handler"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/scheduler/jobs.py:news_poll_job",
+      "type": "function",
+      "name": "news_poll_job",
+      "filePath": "src/scheduler/jobs.py",
+      "lineRange": [
+        31,
+        60
+      ],
+      "summary": "Ingests articles from all news sources, runs the LangGraph brain on each, and tags emitted BrainCalls with canonical sector names.",
+      "tags": [
+        "service",
+        "event-handler"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/scheduler/jobs.py:proactive_scan_job",
+      "type": "function",
+      "name": "proactive_scan_job",
+      "filePath": "src/scheduler/jobs.py",
+      "lineRange": [
+        105,
+        142
+      ],
+      "summary": "Runs MarketScanner for each active sector and emits proactive BrainCalls for BUY/SELL recommendations scoring 6.5 or above.",
+      "tags": [
+        "service",
+        "event-handler"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/scheduler/routes.py",
+      "type": "file",
+      "name": "routes.py",
+      "filePath": "src/scheduler/routes.py",
+      "summary": "FastAPI router exposing /scheduler/* REST endpoints for scheduler status, paginated job-run history, and active-sector CRUD (GET/PUT).",
+      "tags": [
+        "api-handler",
+        "service"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/scheduler/scheduler.py",
+      "type": "file",
+      "name": "scheduler.py",
+      "filePath": "src/scheduler/scheduler.py",
+      "summary": "APScheduler factory that registers all 12 cron/interval jobs (Phases 2-4b-iii) on a BackgroundScheduler running in IST timezone, supporting both embedded API mode and standalone worker mode.",
+      "tags": [
+        "service",
+        "singleton",
+        "middleware"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/scheduler/scheduler.py:start",
+      "type": "function",
+      "name": "start",
+      "filePath": "src/scheduler/scheduler.py",
+      "lineRange": [
+        48,
+        193
+      ],
+      "summary": "Initialises and starts the APScheduler BackgroundScheduler with all 12 jobs; idempotent — returns existing scheduler on repeat calls.",
+      "tags": [
+        "service",
+        "singleton"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:src/scheduler/sectors.py",
+      "type": "file",
+      "name": "sectors.py",
+      "filePath": "src/scheduler/sectors.py",
+      "summary": "Manages the canonical sector taxonomy and active-sector DB state: maps tickers to sectors, provides CRUD helpers for the active_sectors table, and seeds defaults on first run.",
+      "tags": [
+        "service",
+        "utility",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/scheduler/worker.py",
+      "type": "file",
+      "name": "worker.py",
+      "filePath": "src/scheduler/worker.py",
+      "summary": "Standalone scheduler entrypoint (`python -m src.scheduler.worker`) that initialises the database, starts the APScheduler in non-embedded mode, and handles SIGINT/SIGTERM for graceful shutdown.",
+      "tags": [
+        "entry-point",
+        "service",
+        "middleware"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/scheduler/worker.py:main",
+      "type": "function",
+      "name": "main",
+      "filePath": "src/scheduler/worker.py",
+      "lineRange": [
+        25,
+        47
+      ],
+      "summary": "Boots the database, starts the scheduler in worker mode, logs all registered jobs, and installs signal handlers for graceful shutdown.",
+      "tags": [
+        "entry-point",
+        "service"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/options/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/options/__init__.py",
+      "summary": "Empty package initializer that marks `src/options` as a Python package, enabling imports of option chain, job, and helper modules.",
+      "tags": [
+        "entry-point",
+        "barrel",
+        "options"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/options/chain_fetcher.py",
+      "type": "file",
+      "name": "chain_fetcher.py",
+      "filePath": "src/options/chain_fetcher.py",
+      "summary": "Provides a caching facade over the Upstox broker client to retrieve option chain data (spot price, available expiries, and last-traded premiums) for NIFTY, BankNIFTY, and MCX commodity underlyings with per-day success-only caches.",
+      "tags": [
+        "service",
+        "options",
+        "data-fetching",
+        "caching"
+      ],
+      "complexity": "moderate",
+      "languageNotes": "Uses module-level dict caches keyed by (underlying, date) tuples to avoid redundant Upstox API calls within a trading day."
+    },
+    {
+      "id": "function:src/options/chain_fetcher.py:get_underlying_spot",
+      "type": "function",
+      "name": "get_underlying_spot",
+      "filePath": "src/options/chain_fetcher.py",
+      "lineRange": [
+        34,
+        46
+      ],
+      "summary": "Returns the current spot price for a named underlying (NIFTY, BANKNIFTY, MCX variants), with a per-day in-memory cache that only stores successful results.",
+      "tags": [
+        "utility",
+        "options",
+        "caching"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/options/chain_fetcher.py:get_available_expiries",
+      "type": "function",
+      "name": "get_available_expiries",
+      "filePath": "src/options/chain_fetcher.py",
+      "lineRange": [
+        49,
+        61
+      ],
+      "summary": "Retrieves sorted available expiry dates for a named underlying via Upstox, with per-day success-only caching.",
+      "tags": [
+        "utility",
+        "options",
+        "caching"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/options/chain_fetcher.py:get_option_premium",
+      "type": "function",
+      "name": "get_option_premium",
+      "filePath": "src/options/chain_fetcher.py",
+      "lineRange": [
+        64,
+        97
+      ],
+      "summary": "Fetches the last-traded premium for a specific option contract (underlying, strike, expiry, CE/PE) from the cached option chain, returning None if the contract is not found.",
+      "tags": [
+        "utility",
+        "options",
+        "caching"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/options/commodity_job.py",
+      "type": "file",
+      "name": "commodity_job.py",
+      "filePath": "src/options/commodity_job.py",
+      "summary": "Implements two scheduled jobs for commodity options: `commodity_option_emit_job` translates high-conviction MCX_GOLD/MCX_CRUDE BrainCalls into Goldm/Crudeoilm mini option positions every 5 minutes, and `commodity_proactive_job` opens monthly ATM straddles on the first Monday of each month.",
+      "tags": [
+        "service",
+        "options",
+        "scheduler",
+        "commodity"
+      ],
+      "complexity": "complex",
+      "languageNotes": "Uses a synthetic option BrainCall ID pattern (`option-commodity-{source_call_id}`) for idempotency checks across job runs."
+    },
+    {
+      "id": "function:src/options/commodity_job.py:commodity_option_emit_job",
+      "type": "function",
+      "name": "commodity_option_emit_job",
+      "filePath": "src/options/commodity_job.py",
+      "lineRange": [
+        74,
+        204
+      ],
+      "summary": "Scheduled job that scans recent equity BrainCalls for high-conviction MCX commodity signals, translates each to an option position via Upstox chain data, enforces allocation caps, and records job run metadata.",
+      "tags": [
+        "scheduler",
+        "options",
+        "commodity",
+        "event-handler"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/options/commodity_job.py:commodity_proactive_job",
+      "type": "function",
+      "name": "commodity_proactive_job",
+      "filePath": "src/options/commodity_job.py",
+      "lineRange": [
+        275,
+        336
+      ],
+      "summary": "Scheduled monthly job that opens ATM straddles (CE + PE legs) on Goldm and Crudeoilm at the monthly expiry, enforcing allocation guards per leg.",
+      "tags": [
+        "scheduler",
+        "options",
+        "commodity",
+        "event-handler"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/options/commodity_job.py:_emit_proactive_leg",
+      "type": "function",
+      "name": "_emit_proactive_leg",
+      "filePath": "src/options/commodity_job.py",
+      "lineRange": [
+        233,
+        272
+      ],
+      "summary": "Atomically creates a BrainCall and a corresponding PaperTrade for one leg of a commodity straddle, rolling back on failure.",
+      "tags": [
+        "options",
+        "data-model",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/options/commodity_job.py:_monthly_expiry",
+      "type": "function",
+      "name": "_monthly_expiry",
+      "filePath": "src/options/commodity_job.py",
+      "lineRange": [
+        207,
+        230
+      ],
+      "summary": "Selects the appropriate monthly expiry for a commodity underlying, preferring the current month if at least 7 days remain and falling back to next month or longest available.",
+      "tags": [
+        "options",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/options/ledger_helpers.py",
+      "type": "file",
+      "name": "ledger_helpers.py",
+      "filePath": "src/options/ledger_helpers.py",
+      "summary": "Option-specific ledger helpers providing `open_option_trade` for idempotent PaperTrade creation and `evaluate_exit_option` for ratio-based target/stop/expiry exit evaluation with MTM marking.",
+      "tags": [
+        "service",
+        "options",
+        "data-model",
+        "validation"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/options/ledger_helpers.py:open_option_trade",
+      "type": "function",
+      "name": "open_option_trade",
+      "filePath": "src/options/ledger_helpers.py",
+      "lineRange": [
+        24,
+        83
+      ],
+      "summary": "Creates an idempotent PaperTrade record for an option position, computing quantity and notional from lot_size and lots, with expires_at set to one day before option expiry.",
+      "tags": [
+        "options",
+        "data-model",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/options/ledger_helpers.py:evaluate_exit_option",
+      "type": "function",
+      "name": "evaluate_exit_option",
+      "filePath": "src/options/ledger_helpers.py",
+      "lineRange": [
+        86,
+        126
+      ],
+      "summary": "Evaluates exit triggers (target at 2x premium, stop at 0.5x premium, and expiry-day-minus-1 forced close) for an open option trade and closes or marks it to market accordingly.",
+      "tags": [
+        "options",
+        "validation",
+        "event-handler"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/options/proactive_job.py",
+      "type": "file",
+      "name": "proactive_job.py",
+      "filePath": "src/options/proactive_job.py",
+      "summary": "Implements `option_proactive_job`, a monthly scheduled job that opens ATM straddles (CE + PE) on NIFTY and BankNIFTY at the current month's monthly expiry, sharing a common straddle_id across legs.",
+      "tags": [
+        "service",
+        "options",
+        "scheduler",
+        "event-handler"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/options/proactive_job.py:option_proactive_job",
+      "type": "function",
+      "name": "option_proactive_job",
+      "filePath": "src/options/proactive_job.py",
+      "lineRange": [
+        109,
+        166
+      ],
+      "summary": "Monthly scheduler job that opens two-legged ATM straddles on NIFTY and BANKNIFTY, checking allocation caps per leg and logging job run status.",
+      "tags": [
+        "scheduler",
+        "options",
+        "event-handler"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/options/proactive_job.py:_emit_leg",
+      "type": "function",
+      "name": "_emit_leg",
+      "filePath": "src/options/proactive_job.py",
+      "lineRange": [
+        65,
+        106
+      ],
+      "summary": "Atomically creates a BrainCall and PaperTrade for one leg of a NIFTY/BankNIFTY straddle, rolling back on error.",
+      "tags": [
+        "options",
+        "data-model",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/options/strike_picker.py",
+      "type": "file",
+      "name": "strike_picker.py",
+      "filePath": "src/options/strike_picker.py",
+      "summary": "Provides utility functions for option contract selection: ATM strike rounding for NIFTY/BankNIFTY/MCX underlyings, sector-to-underlying mapping, and expiry selection based on time horizon with separate logic for NSE weekly and MCX monthly cadences.",
+      "tags": [
+        "utility",
+        "options",
+        "service"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/options/strike_picker.py:pick_atm_strike",
+      "type": "function",
+      "name": "pick_atm_strike",
+      "filePath": "src/options/strike_picker.py",
+      "lineRange": [
+        29,
+        33
+      ],
+      "summary": "Rounds a spot price to the nearest valid ATM strike for the given underlying using predefined strike intervals.",
+      "tags": [
+        "utility",
+        "options"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/options/strike_picker.py:pick_expiry",
+      "type": "function",
+      "name": "pick_expiry",
+      "filePath": "src/options/strike_picker.py",
+      "lineRange": [
+        48,
+        90
+      ],
+      "summary": "Selects an appropriate expiry date based on time horizon, applying short-horizon weekly bias for NSE index options and monthly-only logic for MCX commodity options.",
+      "tags": [
+        "utility",
+        "options"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/options/strike_picker.py:underlying_for_sector",
+      "type": "function",
+      "name": "underlying_for_sector",
+      "filePath": "src/options/strike_picker.py",
+      "lineRange": [
+        36,
+        42
+      ],
+      "summary": "Maps an equity sector tag to an NSE index option underlying (BANKNIFTY for Banking, NIFTY for all others, None for Commodities).",
+      "tags": [
+        "utility",
+        "options"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/options/translation_job.py",
+      "type": "file",
+      "name": "translation_job.py",
+      "filePath": "src/options/translation_job.py",
+      "summary": "Implements `option_translation_job`, a 5-minute scheduled job that translates high-conviction equity BrainCalls (tier=1, Confirmed, conviction>=0.75) into NIFTY or BankNIFTY index option positions, with cooldown deduplication and allocation cap enforcement.",
+      "tags": [
+        "service",
+        "options",
+        "scheduler",
+        "event-handler"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/options/translation_job.py:option_translation_job",
+      "type": "function",
+      "name": "option_translation_job",
+      "filePath": "src/options/translation_job.py",
+      "lineRange": [
+        70,
+        206
+      ],
+      "summary": "Core scheduled job that scans recent equity BrainCalls, filters by conviction threshold and cooldown, translates each to an index option BrainCall and PaperTrade, and records job run metadata.",
+      "tags": [
+        "scheduler",
+        "options",
+        "event-handler"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:src/services/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/services/__init__.py",
+      "summary": "Empty package initializer that marks `src/services` as a Python package, enabling imports of fundamental, market data, news, and Moneycontrol service modules.",
+      "tags": [
+        "entry-point",
+        "barrel",
+        "service"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/services/fundamentals_service.py",
+      "type": "file",
+      "name": "fundamentals_service.py",
+      "filePath": "src/services/fundamentals_service.py",
+      "summary": "Retrieves company fundamental data using yfinance as primary source and Financial Modeling Prep (FMP) as secondary enrichment, unified through `get_company_fundamentals` with automatic fallback and field merging.",
+      "tags": [
+        "service",
+        "fundamentals",
+        "data-fetching"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/services/fundamentals_service.py:get_company_fundamentals",
+      "type": "function",
+      "name": "get_company_fundamentals",
+      "filePath": "src/services/fundamentals_service.py",
+      "lineRange": [
+        93,
+        108
+      ],
+      "summary": "Unified fundamentals fetcher that calls yfinance as primary, optionally enriches with FMP data filling in missing fields, and returns a merged fundamentals dict.",
+      "tags": [
+        "service",
+        "fundamentals",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/services/fundamentals_service.py:get_fundamentals_yfinance",
+      "type": "function",
+      "name": "get_fundamentals_yfinance",
+      "filePath": "src/services/fundamentals_service.py",
+      "lineRange": [
+        16,
+        43
+      ],
+      "summary": "Retrieves key financial metrics (P/E, ROE, margins, market cap, etc.) from yfinance for a given ticker.",
+      "tags": [
+        "service",
+        "fundamentals",
+        "data-fetching"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/services/fundamentals_service.py:get_fundamentals_fmp",
+      "type": "function",
+      "name": "get_fundamentals_fmp",
+      "filePath": "src/services/fundamentals_service.py",
+      "lineRange": [
+        46,
+        90
+      ],
+      "summary": "Fetches company profile and financial ratios from Financial Modeling Prep API, returning an empty error dict if the API key is missing or the call fails.",
+      "tags": [
+        "service",
+        "fundamentals",
+        "data-fetching"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/services/market_data_service.py",
+      "type": "file",
+      "name": "market_data_service.py",
+      "filePath": "src/services/market_data_service.py",
+      "summary": "Provides historical OHLCV price retrieval via yfinance and real-time quote fetching, with Alpha Vantage as a secondary/enrichment source for daily price series.",
+      "tags": [
+        "service",
+        "market-data",
+        "data-fetching"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/services/market_data_service.py:get_historical_prices",
+      "type": "function",
+      "name": "get_historical_prices",
+      "filePath": "src/services/market_data_service.py",
+      "lineRange": [
+        17,
+        44
+      ],
+      "summary": "Retrieves normalized historical OHLCV DataFrame for a ticker from yfinance, renaming columns to lowercase and returning an empty DataFrame on failure.",
+      "tags": [
+        "service",
+        "market-data",
+        "data-fetching"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/services/moneycontrol_service.py",
+      "type": "file",
+      "name": "moneycontrol_service.py",
+      "filePath": "src/services/moneycontrol_service.py",
+      "summary": "Wraps the unofficial moneycontrol-api library with graceful ImportError handling, providing latest/business news aggregation, ticker-to-Moneycontrol-symbol resolution, and ticker-specific news search normalized to the project's article schema.",
+      "tags": [
+        "service",
+        "news",
+        "data-fetching",
+        "indian-market"
+      ],
+      "complexity": "moderate",
+      "languageNotes": "Uses a static ticker-to-MC-symbol map for common NSE/BSE stocks; silently degrades to empty results if the library is not installed or page scraping fails."
+    },
+    {
+      "id": "function:src/services/moneycontrol_service.py:get_mc_news_for_ticker",
+      "type": "function",
+      "name": "get_mc_news_for_ticker",
+      "filePath": "src/services/moneycontrol_service.py",
+      "lineRange": [
+        223,
+        249
+      ],
+      "summary": "Convenience function that fetches Moneycontrol news for a ticker and normalizes the output to the standard article schema used by news_service.",
+      "tags": [
+        "service",
+        "news",
+        "serialization"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/services/moneycontrol_service.py:get_mc_all_news",
+      "type": "function",
+      "name": "get_mc_all_news",
+      "filePath": "src/services/moneycontrol_service.py",
+      "lineRange": [
+        144,
+        160
+      ],
+      "summary": "Aggregates latest and business news from Moneycontrol, deduplicating by article title before returning.",
+      "tags": [
+        "service",
+        "news",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/services/moneycontrol_service.py:search_mc_news",
+      "type": "function",
+      "name": "search_mc_news",
+      "filePath": "src/services/moneycontrol_service.py",
+      "lineRange": [
+        193,
+        220
+      ],
+      "summary": "Searches all Moneycontrol news by keyword, also checking a cleaned ticker variant (without .NS/.BO suffix) for broader matching.",
+      "tags": [
+        "service",
+        "news",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/services/news_service.py",
+      "type": "file",
+      "name": "news_service.py",
+      "filePath": "src/services/news_service.py",
+      "summary": "Unified financial news fetcher implementing a waterfall strategy: Finnhub (primary), NewsAPI (secondary), Moneycontrol (tertiary), and yfinance (fallback) for ticker-based news retrieval.",
+      "tags": [
+        "service",
+        "news",
+        "data-fetching"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/services/news_service.py:get_company_news",
+      "type": "function",
+      "name": "get_company_news",
+      "filePath": "src/services/news_service.py",
+      "lineRange": [
+        122,
+        144
+      ],
+      "summary": "Orchestrates the four-tier news fetching waterfall, returning the first non-empty result from Finnhub, NewsAPI, Moneycontrol, or yfinance.",
+      "tags": [
+        "service",
+        "news",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/utils/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/utils/__init__.py",
+      "summary": "Empty package initializer that marks `src/utils` as a Python package.",
+      "tags": [
+        "entry-point",
+        "barrel",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/main.py",
+      "type": "file",
+      "name": "main.py",
+      "filePath": "src/main.py",
+      "summary": "FastAPI application entry point that registers stock, analysis, and scheduler routers, applies CORS middleware, initializes the database and brain scheduler on startup, and exposes a debug endpoint for single-article brain runs.",
+      "tags": [
+        "entry-point",
+        "api-handler",
+        "service"
+      ],
+      "complexity": "moderate",
+      "languageNotes": "Applies a Windows-specific UTF-8 stdout/stderr codec fix at module load time before any other imports."
+    },
+    {
+      "id": "function:src/main.py:on_startup",
+      "type": "function",
+      "name": "on_startup",
+      "filePath": "src/main.py",
+      "lineRange": [
+        46,
+        54
+      ],
+      "summary": "FastAPI startup event handler that initializes the database and conditionally starts the brain scheduler unless APP_DISABLE_SCHEDULER is set.",
+      "tags": [
+        "event-handler",
+        "entry-point",
+        "service"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/main.py:brain_run_article",
+      "type": "function",
+      "name": "brain_run_article",
+      "filePath": "src/main.py",
+      "lineRange": [
+        92,
+        108
+      ],
+      "summary": "Debug POST endpoint that runs the brain orchestrator for a single article payload and returns the emitted BrainCall IDs.",
+      "tags": [
+        "api-handler",
+        "event-handler"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:src/agents/__init__.py",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/__init__.py",
+      "target": "file:src/agents/market_scanner.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/market_scanner.py",
+      "target": "class:src/agents/market_scanner.py:MarketScanner",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/agents/market_scanner.py",
+      "target": "class:src/agents/market_scanner.py:MarketScanner",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/agents/market_scanner.py",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "function:src/agents/orchestrator.py:build_analysis_graph",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "function:src/agents/orchestrator.py:run_analysis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "function:src/agents/orchestrator.py:_build_report",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "function:src/agents/orchestrator.py:run_analysis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "file:src/agents/fundamental_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "file:src/agents/technical_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "file:src/agents/trend_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "file:src/agents/news_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "file:src/agents/decision_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/orchestrator.py",
+      "target": "file:src/agents/research_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/decision_agent.py",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/fundamental_agent.py",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/news_agent.py",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/research_agent.py",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/technical_agent.py",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/trend_agent.py",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/technical_agent.py",
+      "target": "file:src/analysis/technical_indicators.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/trend_agent.py",
+      "target": "file:src/analysis/trend_analysis.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/analysis/technical_indicators.py",
+      "target": "function:src/analysis/technical_indicators.py:compute_technical_indicators",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/analysis/technical_indicators.py",
+      "target": "function:src/analysis/technical_indicators.py:compute_technical_indicators",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/analysis/trend_analysis.py",
+      "target": "function:src/analysis/trend_analysis.py:compute_trend_analysis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/analysis/trend_analysis.py",
+      "target": "function:src/analysis/trend_analysis.py:compute_trend_analysis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/ai/llm_provider.py",
+      "target": "function:src/ai/llm_provider.py:get_llm",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/ai/llm_provider.py",
+      "target": "function:src/ai/llm_provider.py:get_llm",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/agents/research_agent.py",
+      "target": "function:src/agents/research_agent.py:run_research",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/agents/research_agent.py",
+      "target": "function:src/agents/research_agent.py:run_commodity_research",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/agents/research_agent.py",
+      "target": "function:src/agents/research_agent.py:run_research",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/agents/research_agent.py",
+      "target": "function:src/agents/research_agent.py:run_commodity_research",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/api/analysis_routes.py",
+      "target": "file:src/agents/technical_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/api/analysis_routes.py",
+      "target": "file:src/agents/fundamental_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/api/analysis_routes.py",
+      "target": "file:src/agents/trend_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/api/analysis_routes.py",
+      "target": "file:src/agents/news_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/api/stock_routes.py",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/api/stock_routes.py",
+      "target": "file:src/agents/market_scanner.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/api/stock_routes.py",
+      "target": "file:src/agents/research_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "config:requirements.txt",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:requirements.txt",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:pytest.ini",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "document:PRODUCT.md",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:SALES_SHEET.md",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:top_securities.md",
+      "target": "file:src/agents/market_scanner.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:LANDING_HERO.md",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:src/brain/call_emitter.py",
+      "target": "function:src/brain/call_emitter.py:emit_call",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/call_emitter.py",
+      "target": "function:src/brain/call_emitter.py:emit_call",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/cli.py",
+      "target": "function:src/brain/cli.py:main",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/cli.py",
+      "target": "function:src/brain/cli.py:main",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/cli.py",
+      "target": "file:src/brain/orchestrator.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/cli.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/conflict_classifier.py",
+      "target": "function:src/brain/conflict_classifier.py:classify",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/conflict_classifier.py",
+      "target": "function:src/brain/conflict_classifier.py:classify",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/conflict_classifier.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/memory.py",
+      "target": "function:src/brain/memory.py:is_under_cooldown",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/memory.py",
+      "target": "function:src/brain/memory.py:open_thesis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/memory.py",
+      "target": "function:src/brain/memory.py:close_thesis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/memory.py",
+      "target": "function:src/brain/memory.py:is_under_cooldown",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/memory.py",
+      "target": "function:src/brain/memory.py:open_thesis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/memory.py",
+      "target": "function:src/brain/memory.py:close_thesis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/memory.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:fetch_rss_bundle",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:fetch_gdelt",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:fetch_nse_filings",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:ingest_all",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:fetch_rss_bundle",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:fetch_gdelt",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:fetch_nse_filings",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "function:src/brain/news_ingestion.py:ingest_all",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/news_ingestion.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "function:src/brain/orchestrator.py:run_brain_for_article",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "function:src/brain/orchestrator.py:run_brain_batch",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "function:src/brain/orchestrator.py:run_brain_for_article",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "function:src/brain/orchestrator.py:run_brain_batch",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/call_emitter.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/conflict_classifier.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/memory.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/per_asset_validator.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/reverse_trigger.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/ripple_expander.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/universe.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/per_asset_validator.py",
+      "target": "function:src/brain/per_asset_validator.py:get_snapshot",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/per_asset_validator.py",
+      "target": "function:src/brain/per_asset_validator.py:get_snapshot",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/per_asset_validator.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/rate_limiter.py",
+      "target": "class:src/brain/rate_limiter.py:TokenBucket",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/rate_limiter.py",
+      "target": "class:src/brain/rate_limiter.py:RateLimitedLLM",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/rate_limiter.py",
+      "target": "class:src/brain/rate_limiter.py:TokenBucket",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/rate_limiter.py",
+      "target": "class:src/brain/rate_limiter.py:RateLimitedLLM",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/reverse_trigger.py",
+      "target": "function:src/brain/reverse_trigger.py:check_for_reverse",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/reverse_trigger.py",
+      "target": "function:src/brain/reverse_trigger.py:check_for_reverse",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/reverse_trigger.py",
+      "target": "file:src/brain/memory.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/reverse_trigger.py",
+      "target": "file:src/brain/rate_limiter.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/reverse_trigger.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/ripple_expander.py",
+      "target": "function:src/brain/ripple_expander.py:expand_ripples",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/ripple_expander.py",
+      "target": "function:src/brain/ripple_expander.py:_apply_caps_and_pruning",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/ripple_expander.py",
+      "target": "function:src/brain/ripple_expander.py:expand_ripples",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/ripple_expander.py",
+      "target": "file:src/brain/rate_limiter.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/ripple_expander.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/universe.py",
+      "target": "function:src/brain/universe.py:validate_assets",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/brain/universe.py",
+      "target": "function:src/brain/universe.py:validate_assets",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/universe.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/universe.py",
+      "target": "config:src/brain/universe_data/nifty500.json",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:src/brain/universe.py",
+      "target": "config:src/brain/universe_data/mcx_commodities.json",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:src/broker/upstox_client.py",
+      "target": "function:src/broker/upstox_client.py:get_chain_for_expiry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/broker/upstox_client.py",
+      "target": "function:src/broker/upstox_client.py:get_spot",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/broker/upstox_client.py",
+      "target": "function:src/broker/upstox_client.py:get_expiries",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/broker/upstox_client.py",
+      "target": "function:src/broker/upstox_client.py:get_chain_for_expiry",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/broker/upstox_client.py",
+      "target": "function:src/broker/upstox_client.py:get_spot",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/broker/upstox_client.py",
+      "target": "function:src/broker/upstox_client.py:get_expiries",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/broker/upstox_login.py",
+      "target": "function:src/broker/upstox_login.py:run_login",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/broker/upstox_login.py",
+      "target": "function:src/broker/upstox_login.py:exchange_code_for_token",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/broker/upstox_login.py",
+      "target": "function:src/broker/upstox_login.py:run_login",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/broker/upstox_login.py",
+      "target": "function:src/broker/upstox_login.py:exchange_code_for_token",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/ledger/allocation_guard.py",
+      "target": "function:src/ledger/allocation_guard.py:can_open",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/ledger/allocation_guard.py",
+      "target": "function:src/ledger/allocation_guard.py:can_open",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/brain/call_emitter.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "config:src/brain/universe_data/nifty500.json",
+      "target": "file:src/brain/universe.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:src/brain/universe_data/mcx_commodities.json",
+      "target": "file:src/brain/universe.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:src/brain/universe_data/sectors.json",
+      "target": "file:src/brain/universe.py",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:ScanResult",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:StockAnalysis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:BrainCall",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:PaperTrade",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:ActiveThesis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:EmailLog",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "function:src/data/database.py:init_db",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "function:src/data/database.py:get_db",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "function:src/data/database.py:init_db",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "function:src/data/database.py:get_db",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:BrainCall",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/data/database.py",
+      "target": "class:src/data/database.py:PaperTrade",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/data/schemas.py",
+      "target": "class:src/data/schemas.py:StockReport",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/schemas.py",
+      "target": "class:src/data/schemas.py:StockReport",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/data/vector_store.py",
+      "target": "class:src/data/vector_store.py:VectorStore",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/data/vector_store.py",
+      "target": "class:src/data/vector_store.py:VectorStore",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "function:src/mf/job.py:mf_scan_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "function:src/mf/job.py:_emit_call",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "function:src/mf/job.py:mf_scan_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "file:src/mf/scanner.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "file:src/notifier/ledger.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "file:src/scheduler/sectors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/nav_fetcher.py",
+      "target": "function:src/mf/nav_fetcher.py:get_nav",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/mf/nav_fetcher.py",
+      "target": "function:src/mf/nav_fetcher.py:get_nav_history",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/mf/nav_fetcher.py",
+      "target": "function:src/mf/nav_fetcher.py:get_nav",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/mf/nav_fetcher.py",
+      "target": "function:src/mf/nav_fetcher.py:get_nav_history",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/mf/scanner.py",
+      "target": "function:src/mf/scanner.py:sharpe_ratio",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/mf/scanner.py",
+      "target": "function:src/mf/scanner.py:pick_top_for_sector",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/mf/scanner.py",
+      "target": "function:src/mf/scanner.py:pick_top_for_sector",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/mf/scanner.py",
+      "target": "function:src/mf/scanner.py:sharpe_ratio",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/mf/scanner.py",
+      "target": "file:src/mf/universe.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/scanner.py",
+      "target": "file:src/mf/nav_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/scanner.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/universe.py",
+      "target": "config:src/mf/universe_data/mf_universe.json",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:src/mf/universe_data/mf_universe.json",
+      "target": "file:src/mf/universe.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:src/notifier/email_sender.py",
+      "target": "function:src/notifier/email_sender.py:send_html_email",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/email_sender.py",
+      "target": "function:src/notifier/email_sender.py:send_html_email",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/email_templates.py",
+      "target": "function:src/notifier/email_templates.py:render_instant_call_email",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/email_templates.py",
+      "target": "function:src/notifier/email_templates.py:render_daily_digest_email",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/email_templates.py",
+      "target": "function:src/notifier/email_templates.py:render_instant_call_email",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/email_templates.py",
+      "target": "function:src/notifier/email_templates.py:render_daily_digest_email",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/email_templates.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "function:src/notifier/jobs.py:instant_emit_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "function:src/notifier/jobs.py:mark_to_market_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "function:src/notifier/jobs.py:daily_digest_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "function:src/notifier/jobs.py:instant_emit_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "function:src/notifier/jobs.py:mark_to_market_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "function:src/notifier/jobs.py:daily_digest_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/notifier/email_sender.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/notifier/email_templates.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/notifier/ledger.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/notifier/ledger_writer.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/mf/nav_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/notifier/price_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/ledger_writer.py",
+      "target": "function:src/notifier/ledger_writer.py:write_ledger_workbook",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/ledger_writer.py",
+      "target": "function:src/notifier/ledger_writer.py:write_ledger_workbook",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/ledger_writer.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/ledger_writer.py",
+      "target": "file:src/notifier/ledger.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/ledger.py",
+      "target": "class:src/notifier/ledger.py:PaperTradeLedger",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/ledger.py",
+      "target": "class:src/notifier/ledger.py:PaperTradeLedger",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/notifier/ledger.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/price_fetcher.py",
+      "target": "function:src/notifier/price_fetcher.py:get_close_price",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/notifier/price_fetcher.py",
+      "target": "function:src/notifier/price_fetcher.py:get_close_price",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "function:src/scheduler/jobs.py:news_poll_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "function:src/scheduler/jobs.py:proactive_scan_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "function:src/scheduler/jobs.py:news_poll_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "function:src/scheduler/jobs.py:proactive_scan_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "file:src/scheduler/sectors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/routes.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/routes.py",
+      "target": "file:src/scheduler/scheduler.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/routes.py",
+      "target": "file:src/scheduler/sectors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/scheduler.py",
+      "target": "function:src/scheduler/scheduler.py:start",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/scheduler/scheduler.py",
+      "target": "function:src/scheduler/scheduler.py:start",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/scheduler/scheduler.py",
+      "target": "file:src/scheduler/jobs.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:src/scheduler/scheduler.py",
+      "target": "file:src/notifier/jobs.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:src/scheduler/scheduler.py",
+      "target": "file:src/mf/job.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:src/scheduler/scheduler.py",
+      "target": "file:src/scheduler/sectors.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:src/scheduler/sectors.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/worker.py",
+      "target": "function:src/scheduler/worker.py:main",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/scheduler/worker.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/worker.py",
+      "target": "file:src/scheduler/scheduler.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/chain_fetcher.py",
+      "target": "function:src/options/chain_fetcher.py:get_underlying_spot",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/chain_fetcher.py",
+      "target": "function:src/options/chain_fetcher.py:get_available_expiries",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/chain_fetcher.py",
+      "target": "function:src/options/chain_fetcher.py:get_option_premium",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/chain_fetcher.py",
+      "target": "function:src/options/chain_fetcher.py:get_underlying_spot",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/chain_fetcher.py",
+      "target": "function:src/options/chain_fetcher.py:get_available_expiries",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/chain_fetcher.py",
+      "target": "function:src/options/chain_fetcher.py:get_option_premium",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "function:src/options/commodity_job.py:commodity_option_emit_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "function:src/options/commodity_job.py:commodity_proactive_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "function:src/options/commodity_job.py:_emit_proactive_leg",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "function:src/options/commodity_job.py:_monthly_expiry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "function:src/options/commodity_job.py:commodity_option_emit_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "function:src/options/commodity_job.py:commodity_proactive_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "file:src/options/chain_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "file:src/options/strike_picker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "file:src/options/ledger_helpers.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/ledger_helpers.py",
+      "target": "function:src/options/ledger_helpers.py:open_option_trade",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/ledger_helpers.py",
+      "target": "function:src/options/ledger_helpers.py:evaluate_exit_option",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/ledger_helpers.py",
+      "target": "function:src/options/ledger_helpers.py:open_option_trade",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/ledger_helpers.py",
+      "target": "function:src/options/ledger_helpers.py:evaluate_exit_option",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/proactive_job.py",
+      "target": "function:src/options/proactive_job.py:option_proactive_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/proactive_job.py",
+      "target": "function:src/options/proactive_job.py:_emit_leg",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/proactive_job.py",
+      "target": "function:src/options/proactive_job.py:option_proactive_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/proactive_job.py",
+      "target": "file:src/options/chain_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/proactive_job.py",
+      "target": "file:src/options/strike_picker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/proactive_job.py",
+      "target": "file:src/options/ledger_helpers.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/strike_picker.py",
+      "target": "function:src/options/strike_picker.py:pick_atm_strike",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/strike_picker.py",
+      "target": "function:src/options/strike_picker.py:pick_expiry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/strike_picker.py",
+      "target": "function:src/options/strike_picker.py:underlying_for_sector",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/strike_picker.py",
+      "target": "function:src/options/strike_picker.py:pick_atm_strike",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/strike_picker.py",
+      "target": "function:src/options/strike_picker.py:pick_expiry",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/strike_picker.py",
+      "target": "function:src/options/strike_picker.py:underlying_for_sector",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/strike_picker.py",
+      "target": "file:src/options/chain_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/translation_job.py",
+      "target": "function:src/options/translation_job.py:option_translation_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/translation_job.py",
+      "target": "function:src/options/translation_job.py:option_translation_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/translation_job.py",
+      "target": "file:src/options/chain_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/translation_job.py",
+      "target": "file:src/options/strike_picker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/translation_job.py",
+      "target": "file:src/options/ledger_helpers.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/services/fundamentals_service.py",
+      "target": "function:src/services/fundamentals_service.py:get_company_fundamentals",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/fundamentals_service.py",
+      "target": "function:src/services/fundamentals_service.py:get_fundamentals_yfinance",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/fundamentals_service.py",
+      "target": "function:src/services/fundamentals_service.py:get_fundamentals_fmp",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/fundamentals_service.py",
+      "target": "function:src/services/fundamentals_service.py:get_company_fundamentals",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/fundamentals_service.py",
+      "target": "function:src/services/fundamentals_service.py:get_fundamentals_yfinance",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/fundamentals_service.py",
+      "target": "function:src/services/fundamentals_service.py:get_fundamentals_fmp",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/market_data_service.py",
+      "target": "function:src/services/market_data_service.py:get_historical_prices",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/market_data_service.py",
+      "target": "function:src/services/market_data_service.py:get_historical_prices",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/moneycontrol_service.py",
+      "target": "function:src/services/moneycontrol_service.py:get_mc_news_for_ticker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/moneycontrol_service.py",
+      "target": "function:src/services/moneycontrol_service.py:get_mc_all_news",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/moneycontrol_service.py",
+      "target": "function:src/services/moneycontrol_service.py:search_mc_news",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/moneycontrol_service.py",
+      "target": "function:src/services/moneycontrol_service.py:get_mc_news_for_ticker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/moneycontrol_service.py",
+      "target": "function:src/services/moneycontrol_service.py:get_mc_all_news",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/moneycontrol_service.py",
+      "target": "function:src/services/moneycontrol_service.py:search_mc_news",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/news_service.py",
+      "target": "function:src/services/news_service.py:get_company_news",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/news_service.py",
+      "target": "function:src/services/news_service.py:get_company_news",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/news_service.py",
+      "target": "file:src/services/moneycontrol_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/main.py",
+      "target": "function:src/main.py:on_startup",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/main.py",
+      "target": "function:src/main.py:brain_run_article",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/main.py",
+      "target": "function:src/main.py:brain_run_article",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/agents/fundamental_agent.py",
+      "target": "file:src/services/fundamentals_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/technical_agent.py",
+      "target": "file:src/services/market_data_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/trend_agent.py",
+      "target": "file:src/services/market_data_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/news_agent.py",
+      "target": "file:src/services/news_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/agents/research_agent.py",
+      "target": "file:src/services/moneycontrol_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/per_asset_validator.py",
+      "target": "file:src/agents/orchestrator.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/per_asset_validator.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/orchestrator.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "file:src/agents/market_scanner.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "file:src/brain/news_ingestion.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/scheduler/jobs.py",
+      "target": "file:src/brain/orchestrator.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/main.py",
+      "target": "file:src/api/stock_routes.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/main.py",
+      "target": "file:src/api/analysis_routes.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/main.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/main.py",
+      "target": "file:src/scheduler/routes.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/main.py",
+      "target": "file:src/brain/orchestrator.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/main.py",
+      "target": "file:src/brain/schemas.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/ledger/allocation_guard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/options/chain_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/notifier/jobs.py",
+      "target": "file:src/options/ledger_helpers.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/mf/job.py",
+      "target": "file:src/ledger/allocation_guard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/translation_job.py",
+      "target": "file:src/ledger/allocation_guard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/translation_job.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "file:src/ledger/allocation_guard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/proactive_job.py",
+      "target": "file:src/ledger/allocation_guard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/proactive_job.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/ledger_helpers.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/chain_fetcher.py",
+      "target": "file:src/broker/upstox_client.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/api/analysis_routes.py",
+      "target": "file:src/services/moneycontrol_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/api/stock_routes.py",
+      "target": "file:src/data/database.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/brain/ripple_expander.py",
+      "target": "file:src/ai/llm_provider.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    }
+  ],
+  "layers": [
+    {
+      "id": "layer:api",
+      "name": "API Layer",
+      "description": "FastAPI routers and HTTP endpoint handlers exposing stock analysis, market scanner, and scheduler management endpoints to external clients.",
+      "nodeIds": [
+        "file:src/api/__init__.py",
+        "file:src/api/analysis_routes.py",
+        "file:src/api/stock_routes.py",
+        "file:src/scheduler/routes.py",
+        "file:src/main.py",
+        "file:src/__init__.py"
+      ]
+    },
+    {
+      "id": "layer:agents",
+      "name": "Agent Pipeline",
+      "description": "LangGraph multi-agent orchestration pipeline executing sequential fundamental, technical, trend, news, decision, and research agents to produce BUY/HOLD/SELL recommendations for NSE/BSE equities and commodities.",
+      "nodeIds": [
+        "file:src/agents/__init__.py",
+        "file:src/agents/orchestrator.py",
+        "file:src/agents/decision_agent.py",
+        "file:src/agents/fundamental_agent.py",
+        "file:src/agents/market_scanner.py",
+        "file:src/agents/news_agent.py",
+        "file:src/agents/research_agent.py",
+        "file:src/agents/technical_agent.py",
+        "file:src/agents/trend_agent.py"
+      ]
+    },
+    {
+      "id": "layer:brain",
+      "name": "Live Brain Pipeline",
+      "description": "Autonomous real-time intelligence layer that ingests news from RSS/GDELT/NSE, expands cross-asset ripple graphs via LLM, validates assets against the callable universe, classifies conflicts, manages thesis lifecycle, and emits idempotent trading calls.",
+      "nodeIds": [
+        "file:src/brain/__init__.py",
+        "file:src/brain/orchestrator.py",
+        "file:src/brain/news_ingestion.py",
+        "file:src/brain/ripple_expander.py",
+        "file:src/brain/universe.py",
+        "file:src/brain/per_asset_validator.py",
+        "file:src/brain/conflict_classifier.py",
+        "file:src/brain/reverse_trigger.py",
+        "file:src/brain/memory.py",
+        "file:src/brain/call_emitter.py",
+        "file:src/brain/rate_limiter.py",
+        "file:src/brain/schemas.py",
+        "file:src/brain/cli.py",
+        "file:src/brain/universe_data/__init__.py",
+        "config:src/brain/universe_data/mcx_commodities.json",
+        "config:src/brain/universe_data/nifty500.json",
+        "config:src/brain/universe_data/sectors.json"
+      ]
+    },
+    {
+      "id": "layer:scheduler",
+      "name": "Scheduler & Jobs",
+      "description": "APScheduler-based job registry running 12 IST-timezone cron and interval jobs across the brain news polling, proactive scanning, mutual fund selection, options translation, and paper-trade lifecycle phases.",
+      "nodeIds": [
+        "file:src/scheduler/__init__.py",
+        "file:src/scheduler/scheduler.py",
+        "file:src/scheduler/jobs.py",
+        "file:src/scheduler/worker.py",
+        "file:src/scheduler/sectors.py"
+      ]
+    },
+    {
+      "id": "layer:notifier",
+      "name": "Notifier & Ledger",
+      "description": "Paper-trade lifecycle management and notification layer that opens and marks-to-market positions, generates six-sheet Excel ledgers, renders HTML email templates, and delivers instant BrainCall alerts and end-of-day digest emails via Gmail SMTP.",
+      "nodeIds": [
+        "file:src/notifier/__init__.py",
+        "file:src/notifier/jobs.py",
+        "file:src/notifier/ledger.py",
+        "file:src/notifier/ledger_writer.py",
+        "file:src/notifier/email_sender.py",
+        "file:src/notifier/email_templates.py",
+        "file:src/notifier/price_fetcher.py",
+        "file:src/ledger/__init__.py",
+        "file:src/ledger/allocation_guard.py",
+        "file:send_ledger.py"
+      ]
+    },
+    {
+      "id": "layer:options-mf",
+      "name": "Options & Mutual Funds",
+      "description": "Specialized vertical layers for translating equity BrainCalls into NIFTY/BankNIFTY index option positions and MCX commodity option straddles, and for running the Friday Sharpe-ratio MF scanner that selects top-sector mutual funds from the curated AMFI universe.",
+      "nodeIds": [
+        "file:src/options/__init__.py",
+        "file:src/options/chain_fetcher.py",
+        "file:src/options/translation_job.py",
+        "file:src/options/proactive_job.py",
+        "file:src/options/commodity_job.py",
+        "file:src/options/strike_picker.py",
+        "file:src/options/ledger_helpers.py",
+        "file:src/broker/__init__.py",
+        "file:src/broker/upstox_client.py",
+        "file:src/broker/upstox_login.py",
+        "file:src/mf/__init__.py",
+        "file:src/mf/job.py",
+        "file:src/mf/scanner.py",
+        "file:src/mf/nav_fetcher.py",
+        "file:src/mf/universe.py",
+        "file:src/mf/universe_data/__init__.py",
+        "config:src/mf/universe_data/mf_universe.json"
+      ]
+    },
+    {
+      "id": "layer:services",
+      "name": "External Data Services",
+      "description": "Adapters wrapping third-party market data APIs — yfinance, Financial Modeling Prep, Finnhub, NewsAPI, Moneycontrol, and Alpha Vantage — providing normalized fundamentals, OHLCV price history, and financial news to the agent pipeline.",
+      "nodeIds": [
+        "file:src/services/__init__.py",
+        "file:src/services/fundamentals_service.py",
+        "file:src/services/market_data_service.py",
+        "file:src/services/moneycontrol_service.py",
+        "file:src/services/news_service.py",
+        "file:src/ai/__init__.py",
+        "file:src/ai/llm_provider.py"
+      ]
+    },
+    {
+      "id": "layer:analysis",
+      "name": "Analysis Engine",
+      "description": "Pure computational modules implementing RSI, MACD, Bollinger Bands, ATR, SMA crossover, CAGR, maximum drawdown, and annualized volatility calculations on OHLCV DataFrames using pandas-ta with NumPy fallbacks.",
+      "nodeIds": [
+        "file:src/analysis/__init__.py",
+        "file:src/analysis/technical_indicators.py",
+        "file:src/analysis/trend_analysis.py"
+      ]
+    },
+    {
+      "id": "layer:data",
+      "name": "Data Layer",
+      "description": "Persistence foundation comprising SQLAlchemy ORM models for all platform entities (ScanResult, StockAnalysis, BrainCall, PaperTrade, ActiveThesis, EmailLog), Pydantic response schemas, ChromaDB vector store for semantic news search, and database session lifecycle management.",
+      "nodeIds": [
+        "file:src/data/__init__.py",
+        "file:src/data/database.py",
+        "file:src/data/schemas.py",
+        "file:src/data/vector_store.py",
+        "file:src/utils/__init__.py",
+        "config:requirements.txt",
+        "config:pytest.ini",
+        "document:PRODUCT.md",
+        "document:LANDING_HERO.md",
+        "document:SALES_SHEET.md",
+        "document:top_securities.md"
+      ]
+    }
+  ],
+  "tour": [
+    {
+      "order": 1,
+      "title": "Application Entry Point",
+      "description": "src/main.py is the FastAPI application root — it mounts the three routers (stock, analysis, scheduler), enables CORS, and registers an on_startup hook that runs init_db() and starts the APScheduler. Reading this file first gives you a complete wiring diagram of the platform: every HTTP surface and every background subsystem is wired in one place. The Windows UTF-8 codec fix at the top of the file is a useful signal that the codebase is designed to run locally on developer machines as well as in production.",
+      "nodeIds": [
+        "file:src/main.py"
+      ],
+      "languageLesson": "FastAPI's lifespan / startup event pattern lets you run async initialization (DB migration, scheduler boot) once before the server accepts traffic. Using @app.on_event('startup') keeps startup side-effects out of module-level code, which makes the app easier to test in isolation."
+    },
+    {
+      "order": 2,
+      "title": "Stock Analysis API Route",
+      "description": "src/api/stock_routes.py is the primary HTTP surface that a client hits when requesting a BUY/HOLD/SELL recommendation. The /analyze endpoint accepts a ticker symbol, calls the LangGraph orchestrator, and returns a fully assembled StockReport. This router also exposes the MarketScanner and Moneycontrol research endpoints. Understanding this file tells you what the system promises to callers before diving into how it delivers that promise.",
+      "nodeIds": [
+        "file:src/api/stock_routes.py",
+        "file:src/api/analysis_routes.py"
+      ]
+    },
+    {
+      "order": 3,
+      "title": "LangGraph Agent Orchestrator",
+      "description": "src/agents/orchestrator.py builds and executes the multi-agent StateGraph using LangGraph. It wires seven sequential nodes — ticker resolution, fundamental, technical, trend, news, decision, and research agents — compiles the graph, and invokes it for a given ticker. The _build_report() function converts the final LangGraph state into a validated Pydantic StockReport (with a raw-dict fallback on validation failure). This is the architectural centrepiece that all API traffic flows through.",
+      "nodeIds": [
+        "file:src/agents/orchestrator.py"
+      ],
+      "languageLesson": "LangGraph's StateGraph models multi-step pipelines as a directed graph over a shared TypedDict state. Each node is a plain Python function that reads from and writes to that shared state; edges control the next node to execute. Compiling the graph with .compile() returns a runnable Pregel executor that handles node scheduling and state merging."
+    },
+    {
+      "order": 4,
+      "title": "Analyst Agents: Fundamental & Technical",
+      "description": "The fundamental agent (fundamental_agent.py) fetches financial metrics (P/E, ROE, margins, debt) from the services layer, applies a rule-based 0–10 scoring rubric, and then calls the LLM to write a narrative summary. The technical agent (technical_agent.py) follows the same pattern: it pulls OHLCV price data, calls compute_technical_indicators() to produce RSI/MACD/Bollinger/ATR values, scores them against rule-based thresholds, and generates an LLM summary. Both agents demonstrate the hybrid scoring approach: deterministic rules prevent the LLM from hallucinating scores while the LLM provides readable justification.",
+      "nodeIds": [
+        "file:src/agents/fundamental_agent.py",
+        "file:src/agents/technical_agent.py"
+      ],
+      "languageLesson": "The two-pass pattern (rule-based score first, LLM narrative second) is a common production LLM design principle. It makes the numeric outputs deterministic and auditable, while the LLM adds the readable 'why' that a rule system cannot generate."
+    },
+    {
+      "order": 5,
+      "title": "Decision & Research Agents",
+      "description": "The decision agent (decision_agent.py) is the final scoring step: it combines the 0–10 scores from all four analysis agents using configurable weights, produces a weighted total, then uses one LLM call to derive the final BUY/HOLD/SELL verdict with entry price, stop-loss, and target. The research agent (research_agent.py) runs only for BUY or SELL decisions and synthesises an LLM-powered research brief from Moneycontrol news and price history. Together these two agents convert raw scores into the actionable recommendation that the StockReport carries.",
+      "nodeIds": [
+        "file:src/agents/decision_agent.py",
+        "file:src/agents/research_agent.py"
+      ]
+    },
+    {
+      "order": 6,
+      "title": "Analysis Engine: Indicators & Trend",
+      "description": "src/analysis/technical_indicators.py is the pure-computation heart of the technical agent. It computes RSI, MACD, SMA-50/200, Bollinger Bands, ATR, volume trend, and support/resistance levels from an OHLCV DataFrame using pandas-ta with a manual NumPy EWM/rolling fallback, guaranteeing correctness even in environments where the optional dependency is absent. The companion module trend_analysis.py computes long-horizon metrics — 5-year CAGR, annualised volatility, max drawdown, and SMA-50/200 crossover trend direction — used by the trend agent. The fan-in score for these two files is lower than for the database, but their complexity is highest: they contain all the quantitative finance logic.",
+      "nodeIds": [
+        "file:src/analysis/technical_indicators.py",
+        "file:src/analysis/trend_analysis.py"
+      ],
+      "languageLesson": "The dual-path pattern (try pandas-ta, fall back to manual ewm/rolling) is a robustness technique for optional heavy dependencies. It also makes the module unit-testable without installing C extension packages in CI."
+    },
+    {
+      "order": 7,
+      "title": "External Data Services",
+      "description": "The services layer contains three adapters that the agents call to fetch raw data. market_data_service.py wraps yfinance (primary) and Alpha Vantage (secondary) to return normalised OHLCV DataFrames. fundamentals_service.py fetches P/E, ROE, and margin data from yfinance with FMP as enrichment. news_service.py implements a four-tier waterfall — Finnhub → NewsAPI → Moneycontrol → yfinance — returning the first non-empty result. All three adapters follow the same defensive pattern: return an empty structure rather than raise, so a single source failure does not abort the entire pipeline.",
+      "nodeIds": [
+        "file:src/services/market_data_service.py",
+        "file:src/services/fundamentals_service.py",
+        "file:src/services/news_service.py"
+      ]
+    },
+    {
+      "order": 8,
+      "title": "Data Models and Persistence",
+      "description": "src/data/database.py (fan-in 18 — the most-imported file in the codebase) defines every SQLAlchemy ORM model: ScanResult, StockAnalysis, BrainCall (the central trade record), PaperTrade, ActiveThesis, EmailLog, and more. It exposes init_db() called at startup and a get_db() generator used as a FastAPI dependency. src/data/schemas.py defines the Pydantic v2 models — TechnicalAnalysis, FundamentalAnalysis, NewsSentiment, Recommendation, and StockReport — that flow between agents and out through the API. Both files are the shared vocabulary of the entire platform.",
+      "nodeIds": [
+        "file:src/data/database.py",
+        "file:src/data/schemas.py"
+      ],
+      "languageLesson": "SQLAlchemy's declarative_base() pattern separates schema definition (ORM classes) from connection management (engine/session). The get_db() generator as a FastAPI Depends ensures sessions are closed after each request, preventing connection leaks."
+    },
+    {
+      "order": 9,
+      "title": "Live Brain: Ripple Expander & Conflict Classifier",
+      "description": "The Brain pipeline is the autonomous, continuously running counterpart to the request-driven agent pipeline. It starts with ripple_expander.py, which takes a single news article and asks Gemini Flash (via the rate-limited LLM wrapper) to generate a 3-tier cross-asset ripple graph — e.g. 'RBI rate hike → Banking sector BUY, IT sector SELL, Gold HOLD'. The expander then enforces deterministic branching caps (3 tier-1, 2 tier-2, 1 tier-3) and conviction-threshold pruning entirely in code. conflict_classifier.py then maps each ripple node against the per-asset technical snapshot to one of three buckets: Confirmed (news and technicals agree), News-only (technicals are neutral), or Conflicted (they disagree). Only Confirmed and News-only signals advance to call emission.",
+      "nodeIds": [
+        "file:src/brain/ripple_expander.py",
+        "file:src/brain/conflict_classifier.py"
+      ],
+      "languageLesson": "The design principle here is LLM for open-ended reasoning, code for deterministic enforcement. The LLM proposes a rich ripple graph; the cap-and-pruning code enforces hard constraints that the LLM cannot be trusted to honour consistently. This hybrid approach is robust to LLM output variance."
+    },
+    {
+      "order": 10,
+      "title": "Live Brain: Orchestrator & Memory",
+      "description": "src/brain/orchestrator.py (fan-out 9, second-highest in the codebase) coordinates the full 9-step brain pipeline for each article: deduplication gate → ripple expansion → universe validation (universe.py checks each ripple node against the NIFTY 500 + MCX callable universe) → per-asset snapshot retrieval → conflict classification → reverse-trigger evaluation → cooldown check (memory.py) → call emission (call_emitter.py) → sector tagging. src/brain/memory.py manages the ActiveThesis lifecycle, preventing duplicate signals by checking if an open thesis for the same asset and direction exists within a 24-hour cooldown window. Together these two files encode the Brain's entire decision loop.",
+      "nodeIds": [
+        "file:src/brain/orchestrator.py",
+        "file:src/brain/memory.py",
+        "file:src/brain/universe.py"
+      ]
+    },
+    {
+      "order": 11,
+      "title": "Scheduler: Job Registry",
+      "description": "src/scheduler/scheduler.py is the APScheduler factory that wires all 12 cron and interval jobs onto a single BackgroundScheduler running in the Asia/Kolkata timezone. It covers the full lifecycle: news_poll_job (5 min interval, Phase 2 brain), proactive_scan_job (market hours), instant_emit_job (opens paper trades), mark_to_market_job (hourly MTM), option_translation_job (5 min), commodity_option_emit_job, mf_scan_job (Friday 16:00 IST), daily_digest_job (17:30 IST), and more. src/scheduler/jobs.py contains the news_poll_job and proactive_scan_job implementations. Reading scheduler.py gives you the complete cadence map of everything the platform does autonomously.",
+      "nodeIds": [
+        "file:src/scheduler/scheduler.py",
+        "file:src/scheduler/jobs.py",
+        "file:src/scheduler/worker.py"
+      ]
+    },
+    {
+      "order": 12,
+      "title": "Notifier: Email & Ledger",
+      "description": "The notifier layer closes the loop from call emission to human notification. notifier/jobs.py implements instant_emit_job (opens PaperTrade rows with allocation gating and sends a high-conviction email alert), mark_to_market_job (evaluates target/stop/time exits and rewrites the Excel ledger), and daily_digest_job (aggregates all calls, P&L, and portfolio equity into the end-of-day email). email_templates.py renders inline-styled HTML for both the instant call alert and the full digest. ledger_writer.py generates a 6-sheet openpyxl workbook atomically via temp-file rename. This layer is where raw BrainCall rows become INR P&L rows and readable email reports.",
+      "nodeIds": [
+        "file:src/notifier/jobs.py",
+        "file:src/notifier/email_templates.py",
+        "file:src/notifier/ledger_writer.py",
+        "file:src/notifier/ledger.py"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,150 @@
+[
+  {
+    "id": "layer:api",
+    "name": "API Layer",
+    "description": "FastAPI routers and HTTP endpoint handlers exposing stock analysis, market scanner, and scheduler management endpoints to external clients.",
+    "nodeIds": [
+      "file:src/api/__init__.py",
+      "file:src/api/analysis_routes.py",
+      "file:src/api/stock_routes.py",
+      "file:src/scheduler/routes.py",
+      "file:src/main.py",
+      "file:src/__init__.py"
+    ]
+  },
+  {
+    "id": "layer:agents",
+    "name": "Agent Pipeline",
+    "description": "LangGraph multi-agent orchestration pipeline executing sequential fundamental, technical, trend, news, decision, and research agents to produce BUY/HOLD/SELL recommendations for NSE/BSE equities and commodities.",
+    "nodeIds": [
+      "file:src/agents/__init__.py",
+      "file:src/agents/orchestrator.py",
+      "file:src/agents/decision_agent.py",
+      "file:src/agents/fundamental_agent.py",
+      "file:src/agents/market_scanner.py",
+      "file:src/agents/news_agent.py",
+      "file:src/agents/research_agent.py",
+      "file:src/agents/technical_agent.py",
+      "file:src/agents/trend_agent.py"
+    ]
+  },
+  {
+    "id": "layer:brain",
+    "name": "Live Brain Pipeline",
+    "description": "Autonomous real-time intelligence layer that ingests news from RSS/GDELT/NSE, expands cross-asset ripple graphs via LLM, validates assets against the callable universe, classifies conflicts, manages thesis lifecycle, and emits idempotent trading calls.",
+    "nodeIds": [
+      "file:src/brain/__init__.py",
+      "file:src/brain/orchestrator.py",
+      "file:src/brain/news_ingestion.py",
+      "file:src/brain/ripple_expander.py",
+      "file:src/brain/universe.py",
+      "file:src/brain/per_asset_validator.py",
+      "file:src/brain/conflict_classifier.py",
+      "file:src/brain/reverse_trigger.py",
+      "file:src/brain/memory.py",
+      "file:src/brain/call_emitter.py",
+      "file:src/brain/rate_limiter.py",
+      "file:src/brain/schemas.py",
+      "file:src/brain/cli.py",
+      "file:src/brain/universe_data/__init__.py",
+      "config:src/brain/universe_data/mcx_commodities.json",
+      "config:src/brain/universe_data/nifty500.json",
+      "config:src/brain/universe_data/sectors.json"
+    ]
+  },
+  {
+    "id": "layer:scheduler",
+    "name": "Scheduler & Jobs",
+    "description": "APScheduler-based job registry running 12 IST-timezone cron and interval jobs across the brain news polling, proactive scanning, mutual fund selection, options translation, and paper-trade lifecycle phases.",
+    "nodeIds": [
+      "file:src/scheduler/__init__.py",
+      "file:src/scheduler/scheduler.py",
+      "file:src/scheduler/jobs.py",
+      "file:src/scheduler/worker.py",
+      "file:src/scheduler/sectors.py"
+    ]
+  },
+  {
+    "id": "layer:notifier",
+    "name": "Notifier & Ledger",
+    "description": "Paper-trade lifecycle management and notification layer that opens and marks-to-market positions, generates six-sheet Excel ledgers, renders HTML email templates, and delivers instant BrainCall alerts and end-of-day digest emails via Gmail SMTP.",
+    "nodeIds": [
+      "file:src/notifier/__init__.py",
+      "file:src/notifier/jobs.py",
+      "file:src/notifier/ledger.py",
+      "file:src/notifier/ledger_writer.py",
+      "file:src/notifier/email_sender.py",
+      "file:src/notifier/email_templates.py",
+      "file:src/notifier/price_fetcher.py",
+      "file:src/ledger/__init__.py",
+      "file:src/ledger/allocation_guard.py",
+      "file:send_ledger.py"
+    ]
+  },
+  {
+    "id": "layer:options-mf",
+    "name": "Options & Mutual Funds",
+    "description": "Specialized vertical layers for translating equity BrainCalls into NIFTY/BankNIFTY index option positions and MCX commodity option straddles, and for running the Friday Sharpe-ratio MF scanner that selects top-sector mutual funds from the curated AMFI universe.",
+    "nodeIds": [
+      "file:src/options/__init__.py",
+      "file:src/options/chain_fetcher.py",
+      "file:src/options/translation_job.py",
+      "file:src/options/proactive_job.py",
+      "file:src/options/commodity_job.py",
+      "file:src/options/strike_picker.py",
+      "file:src/options/ledger_helpers.py",
+      "file:src/broker/__init__.py",
+      "file:src/broker/upstox_client.py",
+      "file:src/broker/upstox_login.py",
+      "file:src/mf/__init__.py",
+      "file:src/mf/job.py",
+      "file:src/mf/scanner.py",
+      "file:src/mf/nav_fetcher.py",
+      "file:src/mf/universe.py",
+      "file:src/mf/universe_data/__init__.py",
+      "config:src/mf/universe_data/mf_universe.json"
+    ]
+  },
+  {
+    "id": "layer:services",
+    "name": "External Data Services",
+    "description": "Adapters wrapping third-party market data APIs — yfinance, Financial Modeling Prep, Finnhub, NewsAPI, Moneycontrol, and Alpha Vantage — providing normalized fundamentals, OHLCV price history, and financial news to the agent pipeline.",
+    "nodeIds": [
+      "file:src/services/__init__.py",
+      "file:src/services/fundamentals_service.py",
+      "file:src/services/market_data_service.py",
+      "file:src/services/moneycontrol_service.py",
+      "file:src/services/news_service.py",
+      "file:src/ai/__init__.py",
+      "file:src/ai/llm_provider.py"
+    ]
+  },
+  {
+    "id": "layer:analysis",
+    "name": "Analysis Engine",
+    "description": "Pure computational modules implementing RSI, MACD, Bollinger Bands, ATR, SMA crossover, CAGR, maximum drawdown, and annualized volatility calculations on OHLCV DataFrames using pandas-ta with NumPy fallbacks.",
+    "nodeIds": [
+      "file:src/analysis/__init__.py",
+      "file:src/analysis/technical_indicators.py",
+      "file:src/analysis/trend_analysis.py"
+    ]
+  },
+  {
+    "id": "layer:data",
+    "name": "Data Layer",
+    "description": "Persistence foundation comprising SQLAlchemy ORM models for all platform entities (ScanResult, StockAnalysis, BrainCall, PaperTrade, ActiveThesis, EmailLog), Pydantic response schemas, ChromaDB vector store for semantic news search, and database session lifecycle management.",
+    "nodeIds": [
+      "file:src/data/__init__.py",
+      "file:src/data/database.py",
+      "file:src/data/schemas.py",
+      "file:src/data/vector_store.py",
+      "file:src/utils/__init__.py",
+      "config:requirements.txt",
+      "config:pytest.ini",
+      "document:PRODUCT.md",
+      "document:LANDING_HERO.md",
+      "document:SALES_SHEET.md",
+      "document:top_securities.md"
+    ]
+  }
+]

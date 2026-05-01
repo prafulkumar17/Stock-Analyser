@@ -17,7 +17,7 @@ from src.data.database import PerAssetSnapshotCache
 CACHE_TTL_HOURS = 4
 
 
-def _to_snapshot(raw: dict) -> PerAssetSnapshot:
+def raw_to_snapshot(raw: dict) -> PerAssetSnapshot:
     """Map run_analysis() output → PerAssetSnapshot.
 
     Pass-through includes the existing decision_agent's pre-computed entry/stop/target
@@ -60,7 +60,7 @@ def get_snapshot(ticker: str, db: Session) -> PerAssetSnapshot:
                 .first())
     if cached is not None:
         raw = json.loads(cached.snapshot_json)
-        return _to_snapshot(raw)
+        return raw_to_snapshot(raw)
 
     raw = run_analysis(ticker)
     # Upsert cache
@@ -75,4 +75,4 @@ def get_snapshot(ticker: str, db: Session) -> PerAssetSnapshot:
             as_of=datetime.utcnow(),
         ))
     db.commit()
-    return _to_snapshot(raw)
+    return raw_to_snapshot(raw)

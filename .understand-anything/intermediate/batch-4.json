@@ -1,0 +1,785 @@
+{
+  "nodes": [
+    {
+      "id": "file:src/options/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/options/__init__.py",
+      "summary": "Empty package initializer that marks `src/options` as a Python package, enabling imports of option chain, job, and helper modules.",
+      "tags": ["entry-point", "barrel", "options"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/options/chain_fetcher.py",
+      "type": "file",
+      "name": "chain_fetcher.py",
+      "filePath": "src/options/chain_fetcher.py",
+      "summary": "Provides a caching facade over the Upstox broker client to retrieve option chain data (spot price, available expiries, and last-traded premiums) for NIFTY, BankNIFTY, and MCX commodity underlyings with per-day success-only caches.",
+      "tags": ["service", "options", "data-fetching", "caching"],
+      "complexity": "moderate",
+      "languageNotes": "Uses module-level dict caches keyed by (underlying, date) tuples to avoid redundant Upstox API calls within a trading day."
+    },
+    {
+      "id": "function:src/options/chain_fetcher.py:get_underlying_spot",
+      "type": "function",
+      "name": "get_underlying_spot",
+      "filePath": "src/options/chain_fetcher.py",
+      "lineRange": [34, 46],
+      "summary": "Returns the current spot price for a named underlying (NIFTY, BANKNIFTY, MCX variants), with a per-day in-memory cache that only stores successful results.",
+      "tags": ["utility", "options", "caching"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/options/chain_fetcher.py:get_available_expiries",
+      "type": "function",
+      "name": "get_available_expiries",
+      "filePath": "src/options/chain_fetcher.py",
+      "lineRange": [49, 61],
+      "summary": "Retrieves sorted available expiry dates for a named underlying via Upstox, with per-day success-only caching.",
+      "tags": ["utility", "options", "caching"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/options/chain_fetcher.py:get_option_premium",
+      "type": "function",
+      "name": "get_option_premium",
+      "filePath": "src/options/chain_fetcher.py",
+      "lineRange": [64, 97],
+      "summary": "Fetches the last-traded premium for a specific option contract (underlying, strike, expiry, CE/PE) from the cached option chain, returning None if the contract is not found.",
+      "tags": ["utility", "options", "caching"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/options/commodity_job.py",
+      "type": "file",
+      "name": "commodity_job.py",
+      "filePath": "src/options/commodity_job.py",
+      "summary": "Implements two scheduled jobs for commodity options: `commodity_option_emit_job` translates high-conviction MCX_GOLD/MCX_CRUDE BrainCalls into Goldm/Crudeoilm mini option positions every 5 minutes, and `commodity_proactive_job` opens monthly ATM straddles on the first Monday of each month.",
+      "tags": ["service", "options", "scheduler", "commodity"],
+      "complexity": "complex",
+      "languageNotes": "Uses a synthetic option BrainCall ID pattern (`option-commodity-{source_call_id}`) for idempotency checks across job runs."
+    },
+    {
+      "id": "function:src/options/commodity_job.py:commodity_option_emit_job",
+      "type": "function",
+      "name": "commodity_option_emit_job",
+      "filePath": "src/options/commodity_job.py",
+      "lineRange": [74, 204],
+      "summary": "Scheduled job that scans recent equity BrainCalls for high-conviction MCX commodity signals, translates each to an option position via Upstox chain data, enforces allocation caps, and records job run metadata.",
+      "tags": ["scheduler", "options", "commodity", "event-handler"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/options/commodity_job.py:commodity_proactive_job",
+      "type": "function",
+      "name": "commodity_proactive_job",
+      "filePath": "src/options/commodity_job.py",
+      "lineRange": [275, 336],
+      "summary": "Scheduled monthly job that opens ATM straddles (CE + PE legs) on Goldm and Crudeoilm at the monthly expiry, enforcing allocation guards per leg.",
+      "tags": ["scheduler", "options", "commodity", "event-handler"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/options/commodity_job.py:_emit_proactive_leg",
+      "type": "function",
+      "name": "_emit_proactive_leg",
+      "filePath": "src/options/commodity_job.py",
+      "lineRange": [233, 272],
+      "summary": "Atomically creates a BrainCall and a corresponding PaperTrade for one leg of a commodity straddle, rolling back on failure.",
+      "tags": ["options", "data-model", "utility"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/options/commodity_job.py:_monthly_expiry",
+      "type": "function",
+      "name": "_monthly_expiry",
+      "filePath": "src/options/commodity_job.py",
+      "lineRange": [207, 230],
+      "summary": "Selects the appropriate monthly expiry for a commodity underlying, preferring the current month if at least 7 days remain and falling back to next month or longest available.",
+      "tags": ["options", "utility"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/options/ledger_helpers.py",
+      "type": "file",
+      "name": "ledger_helpers.py",
+      "filePath": "src/options/ledger_helpers.py",
+      "summary": "Option-specific ledger helpers providing `open_option_trade` for idempotent PaperTrade creation and `evaluate_exit_option` for ratio-based target/stop/expiry exit evaluation with MTM marking.",
+      "tags": ["service", "options", "data-model", "validation"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/options/ledger_helpers.py:open_option_trade",
+      "type": "function",
+      "name": "open_option_trade",
+      "filePath": "src/options/ledger_helpers.py",
+      "lineRange": [24, 83],
+      "summary": "Creates an idempotent PaperTrade record for an option position, computing quantity and notional from lot_size and lots, with expires_at set to one day before option expiry.",
+      "tags": ["options", "data-model", "utility"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/options/ledger_helpers.py:evaluate_exit_option",
+      "type": "function",
+      "name": "evaluate_exit_option",
+      "filePath": "src/options/ledger_helpers.py",
+      "lineRange": [86, 126],
+      "summary": "Evaluates exit triggers (target at 2x premium, stop at 0.5x premium, and expiry-day-minus-1 forced close) for an open option trade and closes or marks it to market accordingly.",
+      "tags": ["options", "validation", "event-handler"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/options/proactive_job.py",
+      "type": "file",
+      "name": "proactive_job.py",
+      "filePath": "src/options/proactive_job.py",
+      "summary": "Implements `option_proactive_job`, a monthly scheduled job that opens ATM straddles (CE + PE) on NIFTY and BankNIFTY at the current month's monthly expiry, sharing a common straddle_id across legs.",
+      "tags": ["service", "options", "scheduler", "event-handler"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/options/proactive_job.py:option_proactive_job",
+      "type": "function",
+      "name": "option_proactive_job",
+      "filePath": "src/options/proactive_job.py",
+      "lineRange": [109, 166],
+      "summary": "Monthly scheduler job that opens two-legged ATM straddles on NIFTY and BANKNIFTY, checking allocation caps per leg and logging job run status.",
+      "tags": ["scheduler", "options", "event-handler"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/options/proactive_job.py:_emit_leg",
+      "type": "function",
+      "name": "_emit_leg",
+      "filePath": "src/options/proactive_job.py",
+      "lineRange": [65, 106],
+      "summary": "Atomically creates a BrainCall and PaperTrade for one leg of a NIFTY/BankNIFTY straddle, rolling back on error.",
+      "tags": ["options", "data-model", "utility"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/options/strike_picker.py",
+      "type": "file",
+      "name": "strike_picker.py",
+      "filePath": "src/options/strike_picker.py",
+      "summary": "Provides utility functions for option contract selection: ATM strike rounding for NIFTY/BankNIFTY/MCX underlyings, sector-to-underlying mapping, and expiry selection based on time horizon with separate logic for NSE weekly and MCX monthly cadences.",
+      "tags": ["utility", "options", "service"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/options/strike_picker.py:pick_atm_strike",
+      "type": "function",
+      "name": "pick_atm_strike",
+      "filePath": "src/options/strike_picker.py",
+      "lineRange": [29, 33],
+      "summary": "Rounds a spot price to the nearest valid ATM strike for the given underlying using predefined strike intervals.",
+      "tags": ["utility", "options"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/options/strike_picker.py:pick_expiry",
+      "type": "function",
+      "name": "pick_expiry",
+      "filePath": "src/options/strike_picker.py",
+      "lineRange": [48, 90],
+      "summary": "Selects an appropriate expiry date based on time horizon, applying short-horizon weekly bias for NSE index options and monthly-only logic for MCX commodity options.",
+      "tags": ["utility", "options"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/options/strike_picker.py:underlying_for_sector",
+      "type": "function",
+      "name": "underlying_for_sector",
+      "filePath": "src/options/strike_picker.py",
+      "lineRange": [36, 42],
+      "summary": "Maps an equity sector tag to an NSE index option underlying (BANKNIFTY for Banking, NIFTY for all others, None for Commodities).",
+      "tags": ["utility", "options"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/options/translation_job.py",
+      "type": "file",
+      "name": "translation_job.py",
+      "filePath": "src/options/translation_job.py",
+      "summary": "Implements `option_translation_job`, a 5-minute scheduled job that translates high-conviction equity BrainCalls (tier=1, Confirmed, conviction>=0.75) into NIFTY or BankNIFTY index option positions, with cooldown deduplication and allocation cap enforcement.",
+      "tags": ["service", "options", "scheduler", "event-handler"],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:src/options/translation_job.py:option_translation_job",
+      "type": "function",
+      "name": "option_translation_job",
+      "filePath": "src/options/translation_job.py",
+      "lineRange": [70, 206],
+      "summary": "Core scheduled job that scans recent equity BrainCalls, filters by conviction threshold and cooldown, translates each to an index option BrainCall and PaperTrade, and records job run metadata.",
+      "tags": ["scheduler", "options", "event-handler"],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:src/services/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/services/__init__.py",
+      "summary": "Empty package initializer that marks `src/services` as a Python package, enabling imports of fundamental, market data, news, and Moneycontrol service modules.",
+      "tags": ["entry-point", "barrel", "service"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/services/fundamentals_service.py",
+      "type": "file",
+      "name": "fundamentals_service.py",
+      "filePath": "src/services/fundamentals_service.py",
+      "summary": "Retrieves company fundamental data using yfinance as primary source and Financial Modeling Prep (FMP) as secondary enrichment, unified through `get_company_fundamentals` with automatic fallback and field merging.",
+      "tags": ["service", "fundamentals", "data-fetching"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/services/fundamentals_service.py:get_company_fundamentals",
+      "type": "function",
+      "name": "get_company_fundamentals",
+      "filePath": "src/services/fundamentals_service.py",
+      "lineRange": [93, 108],
+      "summary": "Unified fundamentals fetcher that calls yfinance as primary, optionally enriches with FMP data filling in missing fields, and returns a merged fundamentals dict.",
+      "tags": ["service", "fundamentals", "utility"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/services/fundamentals_service.py:get_fundamentals_yfinance",
+      "type": "function",
+      "name": "get_fundamentals_yfinance",
+      "filePath": "src/services/fundamentals_service.py",
+      "lineRange": [16, 43],
+      "summary": "Retrieves key financial metrics (P/E, ROE, margins, market cap, etc.) from yfinance for a given ticker.",
+      "tags": ["service", "fundamentals", "data-fetching"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/services/fundamentals_service.py:get_fundamentals_fmp",
+      "type": "function",
+      "name": "get_fundamentals_fmp",
+      "filePath": "src/services/fundamentals_service.py",
+      "lineRange": [46, 90],
+      "summary": "Fetches company profile and financial ratios from Financial Modeling Prep API, returning an empty error dict if the API key is missing or the call fails.",
+      "tags": ["service", "fundamentals", "data-fetching"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:src/services/market_data_service.py",
+      "type": "file",
+      "name": "market_data_service.py",
+      "filePath": "src/services/market_data_service.py",
+      "summary": "Provides historical OHLCV price retrieval via yfinance and real-time quote fetching, with Alpha Vantage as a secondary/enrichment source for daily price series.",
+      "tags": ["service", "market-data", "data-fetching"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/services/market_data_service.py:get_historical_prices",
+      "type": "function",
+      "name": "get_historical_prices",
+      "filePath": "src/services/market_data_service.py",
+      "lineRange": [17, 44],
+      "summary": "Retrieves normalized historical OHLCV DataFrame for a ticker from yfinance, renaming columns to lowercase and returning an empty DataFrame on failure.",
+      "tags": ["service", "market-data", "data-fetching"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/services/moneycontrol_service.py",
+      "type": "file",
+      "name": "moneycontrol_service.py",
+      "filePath": "src/services/moneycontrol_service.py",
+      "summary": "Wraps the unofficial moneycontrol-api library with graceful ImportError handling, providing latest/business news aggregation, ticker-to-Moneycontrol-symbol resolution, and ticker-specific news search normalized to the project's article schema.",
+      "tags": ["service", "news", "data-fetching", "indian-market"],
+      "complexity": "moderate",
+      "languageNotes": "Uses a static ticker-to-MC-symbol map for common NSE/BSE stocks; silently degrades to empty results if the library is not installed or page scraping fails."
+    },
+    {
+      "id": "function:src/services/moneycontrol_service.py:get_mc_news_for_ticker",
+      "type": "function",
+      "name": "get_mc_news_for_ticker",
+      "filePath": "src/services/moneycontrol_service.py",
+      "lineRange": [223, 249],
+      "summary": "Convenience function that fetches Moneycontrol news for a ticker and normalizes the output to the standard article schema used by news_service.",
+      "tags": ["service", "news", "serialization"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/services/moneycontrol_service.py:get_mc_all_news",
+      "type": "function",
+      "name": "get_mc_all_news",
+      "filePath": "src/services/moneycontrol_service.py",
+      "lineRange": [144, 160],
+      "summary": "Aggregates latest and business news from Moneycontrol, deduplicating by article title before returning.",
+      "tags": ["service", "news", "utility"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/services/moneycontrol_service.py:search_mc_news",
+      "type": "function",
+      "name": "search_mc_news",
+      "filePath": "src/services/moneycontrol_service.py",
+      "lineRange": [193, 220],
+      "summary": "Searches all Moneycontrol news by keyword, also checking a cleaned ticker variant (without .NS/.BO suffix) for broader matching.",
+      "tags": ["service", "news", "utility"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/services/news_service.py",
+      "type": "file",
+      "name": "news_service.py",
+      "filePath": "src/services/news_service.py",
+      "summary": "Unified financial news fetcher implementing a waterfall strategy: Finnhub (primary), NewsAPI (secondary), Moneycontrol (tertiary), and yfinance (fallback) for ticker-based news retrieval.",
+      "tags": ["service", "news", "data-fetching"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:src/services/news_service.py:get_company_news",
+      "type": "function",
+      "name": "get_company_news",
+      "filePath": "src/services/news_service.py",
+      "lineRange": [122, 144],
+      "summary": "Orchestrates the four-tier news fetching waterfall, returning the first non-empty result from Finnhub, NewsAPI, Moneycontrol, or yfinance.",
+      "tags": ["service", "news", "utility"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/utils/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "src/utils/__init__.py",
+      "summary": "Empty package initializer that marks `src/utils` as a Python package.",
+      "tags": ["entry-point", "barrel", "utility"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:src/main.py",
+      "type": "file",
+      "name": "main.py",
+      "filePath": "src/main.py",
+      "summary": "FastAPI application entry point that registers stock, analysis, and scheduler routers, applies CORS middleware, initializes the database and brain scheduler on startup, and exposes a debug endpoint for single-article brain runs.",
+      "tags": ["entry-point", "api-handler", "service"],
+      "complexity": "moderate",
+      "languageNotes": "Applies a Windows-specific UTF-8 stdout/stderr codec fix at module load time before any other imports."
+    },
+    {
+      "id": "function:src/main.py:on_startup",
+      "type": "function",
+      "name": "on_startup",
+      "filePath": "src/main.py",
+      "lineRange": [46, 54],
+      "summary": "FastAPI startup event handler that initializes the database and conditionally starts the brain scheduler unless APP_DISABLE_SCHEDULER is set.",
+      "tags": ["event-handler", "entry-point", "service"],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:src/main.py:brain_run_article",
+      "type": "function",
+      "name": "brain_run_article",
+      "filePath": "src/main.py",
+      "lineRange": [92, 108],
+      "summary": "Debug POST endpoint that runs the brain orchestrator for a single article payload and returns the emitted BrainCall IDs.",
+      "tags": ["api-handler", "event-handler"],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:src/options/chain_fetcher.py",
+      "target": "function:src/options/chain_fetcher.py:get_underlying_spot",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/chain_fetcher.py",
+      "target": "function:src/options/chain_fetcher.py:get_available_expiries",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/chain_fetcher.py",
+      "target": "function:src/options/chain_fetcher.py:get_option_premium",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/chain_fetcher.py",
+      "target": "function:src/options/chain_fetcher.py:get_underlying_spot",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/chain_fetcher.py",
+      "target": "function:src/options/chain_fetcher.py:get_available_expiries",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/chain_fetcher.py",
+      "target": "function:src/options/chain_fetcher.py:get_option_premium",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "function:src/options/commodity_job.py:commodity_option_emit_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "function:src/options/commodity_job.py:commodity_proactive_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "function:src/options/commodity_job.py:_emit_proactive_leg",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "function:src/options/commodity_job.py:_monthly_expiry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "function:src/options/commodity_job.py:commodity_option_emit_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "function:src/options/commodity_job.py:commodity_proactive_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "file:src/options/chain_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "file:src/options/strike_picker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/commodity_job.py",
+      "target": "file:src/options/ledger_helpers.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/ledger_helpers.py",
+      "target": "function:src/options/ledger_helpers.py:open_option_trade",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/ledger_helpers.py",
+      "target": "function:src/options/ledger_helpers.py:evaluate_exit_option",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/ledger_helpers.py",
+      "target": "function:src/options/ledger_helpers.py:open_option_trade",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/ledger_helpers.py",
+      "target": "function:src/options/ledger_helpers.py:evaluate_exit_option",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/proactive_job.py",
+      "target": "function:src/options/proactive_job.py:option_proactive_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/proactive_job.py",
+      "target": "function:src/options/proactive_job.py:_emit_leg",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/proactive_job.py",
+      "target": "function:src/options/proactive_job.py:option_proactive_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/proactive_job.py",
+      "target": "file:src/options/chain_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/proactive_job.py",
+      "target": "file:src/options/strike_picker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/proactive_job.py",
+      "target": "file:src/options/ledger_helpers.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/strike_picker.py",
+      "target": "function:src/options/strike_picker.py:pick_atm_strike",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/strike_picker.py",
+      "target": "function:src/options/strike_picker.py:pick_expiry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/strike_picker.py",
+      "target": "function:src/options/strike_picker.py:underlying_for_sector",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/strike_picker.py",
+      "target": "function:src/options/strike_picker.py:pick_atm_strike",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/strike_picker.py",
+      "target": "function:src/options/strike_picker.py:pick_expiry",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/strike_picker.py",
+      "target": "function:src/options/strike_picker.py:underlying_for_sector",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/strike_picker.py",
+      "target": "file:src/options/chain_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/translation_job.py",
+      "target": "function:src/options/translation_job.py:option_translation_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/options/translation_job.py",
+      "target": "function:src/options/translation_job.py:option_translation_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/options/translation_job.py",
+      "target": "file:src/options/chain_fetcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/translation_job.py",
+      "target": "file:src/options/strike_picker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/options/translation_job.py",
+      "target": "file:src/options/ledger_helpers.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/services/fundamentals_service.py",
+      "target": "function:src/services/fundamentals_service.py:get_company_fundamentals",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/fundamentals_service.py",
+      "target": "function:src/services/fundamentals_service.py:get_fundamentals_yfinance",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/fundamentals_service.py",
+      "target": "function:src/services/fundamentals_service.py:get_fundamentals_fmp",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/fundamentals_service.py",
+      "target": "function:src/services/fundamentals_service.py:get_company_fundamentals",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/fundamentals_service.py",
+      "target": "function:src/services/fundamentals_service.py:get_fundamentals_yfinance",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/fundamentals_service.py",
+      "target": "function:src/services/fundamentals_service.py:get_fundamentals_fmp",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/market_data_service.py",
+      "target": "function:src/services/market_data_service.py:get_historical_prices",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/market_data_service.py",
+      "target": "function:src/services/market_data_service.py:get_historical_prices",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/moneycontrol_service.py",
+      "target": "function:src/services/moneycontrol_service.py:get_mc_news_for_ticker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/moneycontrol_service.py",
+      "target": "function:src/services/moneycontrol_service.py:get_mc_all_news",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/moneycontrol_service.py",
+      "target": "function:src/services/moneycontrol_service.py:search_mc_news",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/moneycontrol_service.py",
+      "target": "function:src/services/moneycontrol_service.py:get_mc_news_for_ticker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/moneycontrol_service.py",
+      "target": "function:src/services/moneycontrol_service.py:get_mc_all_news",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/moneycontrol_service.py",
+      "target": "function:src/services/moneycontrol_service.py:search_mc_news",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/news_service.py",
+      "target": "function:src/services/news_service.py:get_company_news",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/services/news_service.py",
+      "target": "function:src/services/news_service.py:get_company_news",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:src/services/news_service.py",
+      "target": "file:src/services/moneycontrol_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:src/main.py",
+      "target": "function:src/main.py:on_startup",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/main.py",
+      "target": "function:src/main.py:brain_run_article",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:src/main.py",
+      "target": "function:src/main.py:brain_run_article",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    }
+  ]
+}

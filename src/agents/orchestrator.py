@@ -164,6 +164,9 @@ def build_analysis_graph() -> StateGraph:
     return workflow.compile()
 
 
+_ANALYSIS_GRAPH = None
+
+
 # --- Public API ---
 
 def run_analysis(ticker: str) -> dict:
@@ -176,7 +179,10 @@ def run_analysis(ticker: str) -> dict:
     Returns:
         dict: Complete analysis report (serialized StockReport)
     """
-    graph = build_analysis_graph()
+    global _ANALYSIS_GRAPH
+    if _ANALYSIS_GRAPH is None:
+        _ANALYSIS_GRAPH = build_analysis_graph()
+    graph = _ANALYSIS_GRAPH
 
     initial_state: AnalysisState = {
         "ticker": ticker,
