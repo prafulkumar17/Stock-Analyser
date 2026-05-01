@@ -1,4 +1,5 @@
 venv/
+env/
 stockEnv/
 __pycache__/
 *.pyc
