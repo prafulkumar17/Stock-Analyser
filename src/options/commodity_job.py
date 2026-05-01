@@ -34,8 +34,8 @@ CONVICTION_THRESHOLD = 0.75
 
 
 COMMODITY_SPECS: dict[str, dict] = {
-    "MCX_GOLD":  {"upstox_underlying": "MCX_GOLDM",     "lot_size": 100, "strike_interval": 100},
-    "MCX_CRUDE": {"upstox_underlying": "MCX_CRUDEOILM", "lot_size": 10,  "strike_interval": 10},
+    "MCX_GOLD":     {"upstox_underlying": "MCX_GOLDM",     "lot_size": 100, "strike_interval": 100},
+    "MCX_CRUDEOIL": {"upstox_underlying": "MCX_CRUDEOILM", "lot_size": 10,  "strike_interval": 10},
 }
 
 

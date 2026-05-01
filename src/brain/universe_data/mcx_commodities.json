@@ -2,8 +2,8 @@
   "commodities": [
     {"symbol": "MCX_GOLD", "name": "Gold", "aliases": ["gold", "MCX gold"]},
     {"symbol": "MCX_SILVER", "name": "Silver", "aliases": ["silver", "MCX silver"]},
-    {"symbol": "MCX_CRUDE", "name": "Crude Oil", "aliases": ["crude oil", "crude", "WTI", "Brent"]},
-    {"symbol": "MCX_NATURAL_GAS", "name": "Natural Gas", "aliases": ["natural gas", "NG"]},
+    {"symbol": "MCX_CRUDEOIL", "name": "Crude Oil", "aliases": ["crude oil", "crude", "WTI", "Brent"]},
+    {"symbol": "MCX_NATURALGAS", "name": "Natural Gas", "aliases": ["natural gas", "NG"]},
     {"symbol": "MCX_COPPER", "name": "Copper", "aliases": ["copper"]},
     {"symbol": "MCX_ZINC", "name": "Zinc", "aliases": ["zinc"]},
     {"symbol": "MCX_ALUMINIUM", "name": "Aluminium", "aliases": ["aluminium", "aluminum"]},

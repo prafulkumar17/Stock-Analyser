@@ -9,10 +9,13 @@ Never raises.
 """
 import logging
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Optional
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 import httpx
+import pandas as pd
 
 
 logger = logging.getLogger(__name__)
@@ -103,12 +106,6 @@ def get_spot(instrument_key: str) -> Optional[float]:
     except Exception as e:
         logger.warning("[upstox_client] /v2/market-quote/ltp failed: %s", e)
         return None
-
-
-import pandas as pd
-from urllib.parse import quote
-from zoneinfo import ZoneInfo
-from datetime import timedelta
 
 
 _IST = ZoneInfo("Asia/Kolkata")

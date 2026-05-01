@@ -22,6 +22,8 @@ ATR_STOP_MULT = 1.5
 ATR_TARGET_MULT = 3.0
 
 
+# trend_direction from trend node uses long-form labels (Uptrend/Downtrend/Sideways);
+# technical node's "trend" field uses Bullish/Bearish — different vocabularies, different consumers.
 _TREND_TO_SCORE = {
     "Strong Uptrend":   9.0,
     "Uptrend":          8.0,
@@ -106,7 +108,7 @@ def run_mcx_decision_analysis(
     return {
         "decision": decision,
         "confidence": llm_override.get("confidence", confidence),
-        "entry_price": (str(levels["entry_price"]) if levels["entry_price"] is not None else None),
+        "entry_price": levels["entry_price"],
         "stop_loss": levels["stop_loss"],
         "target_price": levels["target_price"],
         "reasoning": llm_override.get("reasoning", f"Weighted score {final}/10 ({rule_decision})"),
@@ -123,7 +125,7 @@ def _snap(value: float, tick: float) -> float:
     n_ticks = round(value / tick)
     snapped = n_ticks * tick
     if tick < 1:
-        decimals = max(0, -int(math.floor(math.log10(tick))) + 2)
+        decimals = math.ceil(-math.log10(tick))
     else:
         decimals = 2
     return round(snapped, decimals)

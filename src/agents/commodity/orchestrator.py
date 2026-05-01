@@ -174,9 +174,12 @@ def run_commodity_analysis(symbol: str) -> dict:
     state: CommodityState = {"symbol": symbol}
     final = _GRAPH.invoke(state)
     raw_symbol = (final.get("symbol") or symbol).upper().replace("MCX_", "")
-    print(f"[MCX:{raw_symbol}] pipeline done; "
-          f"verdict={final.get('decision', {}).get('decision', 'HOLD')} "
-          f"score={final.get('decision', {}).get('final_score', 'n/a')}")
+    logger.info(
+        "[MCX:%s] pipeline done; verdict=%s score=%s",
+        raw_symbol,
+        final.get('decision', {}).get('decision', 'HOLD'),
+        final.get('decision', {}).get('final_score', 'n/a'),
+    )
     return _build_report(final)
 
 
@@ -244,7 +247,7 @@ def _build_report(state: dict) -> dict:
         recommendation=Recommendation(
             decision=RecommendationType(decision.get("decision", "HOLD")),
             confidence=decision.get("confidence", 50.0),
-            entry_price=decision.get("entry_price"),
+            entry_price=str(decision.get("entry_price")) if decision.get("entry_price") is not None else None,
             stop_loss=decision.get("stop_loss"),
             target_price=decision.get("target_price"),
             reasoning=decision.get("reasoning", ""),
