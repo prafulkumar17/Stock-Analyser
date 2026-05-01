@@ -5,10 +5,10 @@ Two ways to invoke `start()`:
 - embedded_in_api=True  -> called from FastAPI startup hook (in-process)
 - embedded_in_api=False -> called from `python -m src.scheduler.worker`
 
-Both modes register the same 12 jobs (Phases 2-4b-iii: news_poll, proactive_scan,
+Both modes register the same 13 jobs (Phases 2-4b-iii: news_poll, proactive_scan,
 thesis_expiry, cache_cleanup, instant_emit, mark_to_market, daily_digest,
 mf_scan, option_translation, option_proactive, commodity_emit,
-commodity_proactive) against the same in-process BackgroundScheduler.
+commodity_proactive, mcx_universe_refresh) against the same in-process BackgroundScheduler.
 The flag is purely for reporting via /scheduler/status.
 """
 from typing import Optional
@@ -47,7 +47,7 @@ def _seed_active_sectors_if_empty() -> None:
 
 def start(embedded_in_api: bool = True) -> BackgroundScheduler:
     """
-    Initialise and start the BackgroundScheduler with all 12 jobs.
+    Initialise and start the BackgroundScheduler with all 13 jobs.
 
     Idempotent: a second call returns the existing scheduler.
     """
@@ -182,6 +182,18 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         # First Monday of each month at 09:30 IST — same idiom as option_proactive
         CronTrigger(day="1-7", day_of_week="mon", hour=9, minute=30, timezone=IST),
         id="commodity_proactive",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+
+    # MCX universe refresh — 09:00 IST on the 1st of every month
+    from src.services.mcx_rollover_job import mcx_universe_refresh_job
+
+    sched.add_job(
+        mcx_universe_refresh_job,
+        CronTrigger(day="1", hour=9, minute=0, timezone=IST),
+        id="mcx_universe_refresh",
         coalesce=True,
         max_instances=1,
         replace_existing=True,

@@ -13,7 +13,7 @@ def stop_scheduler_after_test():
     stop()
 
 
-def test_start_returns_scheduler_with_12_jobs(monkeypatch):
+def test_start_returns_scheduler_with_13_jobs(monkeypatch):
     # Patch seed_active_sectors_if_empty to avoid needing the real DB
     monkeypatch.setattr(
         "src.scheduler.scheduler._seed_active_sectors_if_empty",
@@ -28,6 +28,7 @@ def test_start_returns_scheduler_with_12_jobs(monkeypatch):
         "mf_scan",
         "option_translation", "option_proactive",
         "commodity_emit", "commodity_proactive",
+        "mcx_universe_refresh",
     }
 
 
@@ -59,3 +60,14 @@ def test_stop_clears_scheduler(monkeypatch):
     assert get_scheduler() is not None
     stop()
     assert get_scheduler() is None
+
+
+def test_mcx_universe_refresh_job_is_registered():
+    """The 1st-of-month MCX rollover job must show up in the scheduler."""
+    from src.scheduler.scheduler import start, stop
+    sched = start(embedded_in_api=False)
+    try:
+        ids = {j.id for j in sched.get_jobs()}
+        assert "mcx_universe_refresh" in ids
+    finally:
+        stop()
