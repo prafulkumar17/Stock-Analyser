@@ -104,3 +104,19 @@ class StockReport(BaseModel):
     news: NewsSentiment
     recommendation: Recommendation
     research: Optional[ResearchBrief] = Field(default=None, description="Post-decision Moneycontrol research (BUY/SELL only)")
+
+
+class MCXSymbolConfig(BaseModel):
+    """Per-symbol commodity configuration."""
+    name: str
+    instrument_key_active: str = Field(description="Upstox instrument_key for the active near-month contract")
+    instrument_key_previous: Optional[str] = Field(default=None, description="Upstox instrument_key for the previous contract")
+    lot_size: int = Field(gt=0)
+    lot_unit: str = Field(description="grams, kg, barrels, mmBtu, bales, ...")
+    tick_size: float = Field(gt=0)
+    tick_value_inr: float = Field(gt=0)
+    expiry_cycle: str = Field(default="monthly")
+    trading_hours_ist: List[str] = Field(default_factory=lambda: ["09:00", "23:30"])
+    primary_macro_drivers: List[str] = Field(min_length=1)
+    news_keywords: List[str] = Field(min_length=1)
+    correlated_assets: List[str] = Field(default_factory=list)
