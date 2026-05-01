@@ -1,36 +1,46 @@
 """
 Stock Routes — API endpoints for stock analysis and research.
+Dispatches MCX symbols to the commodity orchestrator; everything else
+goes to the equity orchestrator.
 """
 import json
 from fastapi import APIRouter, HTTPException
 from src.agents.orchestrator import run_analysis
+from src.agents.commodity.orchestrator import run_commodity_analysis
 from src.agents.market_scanner import MarketScanner
 from src.agents.research_agent import run_research, run_commodity_research
 from src.data.database import SessionLocal, StockAnalysis
+from src.universe_data import load_mcx_universe
 
 router = APIRouter(prefix="/stock", tags=["Stock Analysis"])
+
+
+def _is_mcx_ticker(ticker: str) -> bool:
+    upper = ticker.upper()
+    if upper.startswith("MCX_"):
+        return True
+    return upper in load_mcx_universe().keys()
 
 
 @router.post("/analyze/{ticker}")
 async def analyze_stock(ticker: str):
     """
-    Run a full stock analysis pipeline on a given ticker.
+    Run a full stock or MCX commodity analysis pipeline.
 
-    Returns a complete report with technical, fundamental, trend,
-    news analysis, a final BUY/HOLD/SELL recommendation,
-    and Moneycontrol research for BUY/SELL recommendations.
+    MCX symbols (GOLD, SILVER, CRUDEOIL, ... or MCX_<symbol>) route to the
+    commodity orchestrator; everything else routes to the equity orchestrator.
     """
     try:
-        report = run_analysis(ticker)
+        if _is_mcx_ticker(ticker):
+            report = run_commodity_analysis(ticker)
+        else:
+            report = run_analysis(ticker)
 
         if "error" in report:
             raise HTTPException(status_code=400, detail=report["error"])
 
-        # Save to database
         _save_analysis(ticker, report)
-
         return report
-
     except HTTPException:
         raise
     except Exception as e:
