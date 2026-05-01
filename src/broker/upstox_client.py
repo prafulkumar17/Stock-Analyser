@@ -105,6 +105,79 @@ def get_spot(instrument_key: str) -> Optional[float]:
         return None
 
 
+import pandas as pd
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
+from datetime import timedelta
+
+
+_IST = ZoneInfo("Asia/Kolkata")
+
+
+def get_historical_candles(
+    instrument_key: str,
+    interval: str = "day",
+    from_date: Optional[date] = None,
+    to_date: Optional[date] = None,
+) -> pd.DataFrame:
+    """
+    GET /v2/historical-candle/{instrument_key}/{interval}/{to_date}/{from_date}
+
+    Defaults: interval='day', from_date = today - 90, to_date = today.
+
+    Returns a DataFrame indexed by tz-aware Asia/Kolkata datetime (ascending),
+    with columns [open, high, low, close, volume, oi]. Returns an empty
+    DataFrame on any failure. Never raises.
+    """
+    if to_date is None:
+        to_date = date.today()
+    if from_date is None:
+        from_date = to_date - timedelta(days=90)
+
+    headers = _headers()
+    if headers is None:
+        return pd.DataFrame()
+
+    encoded_key = quote(instrument_key, safe="")
+    url = (f"{_base_url()}/v2/historical-candle/"
+           f"{encoded_key}/{interval}/"
+           f"{to_date.isoformat()}/{from_date.isoformat()}")
+    try:
+        resp = httpx.get(url, headers=headers, timeout=15.0)
+        if resp.status_code == 401:
+            logger.error("[upstox_client] AUTH FAILED — run upstox_login")
+            return pd.DataFrame()
+        if resp.status_code != 200:
+            logger.warning(
+                "[upstox_client] /v2/historical-candle %s status=%s body=%s",
+                instrument_key, resp.status_code, resp.text[:200],
+            )
+            return pd.DataFrame()
+        candles = (resp.json().get("data") or {}).get("candles") or []
+        if not candles:
+            logger.warning(
+                "[upstox_client] /v2/historical-candle %s empty candles",
+                instrument_key,
+            )
+            return pd.DataFrame()
+    except Exception as e:
+        logger.warning(
+            "[upstox_client] /v2/historical-candle %s failed: %s",
+            instrument_key, e,
+        )
+        return pd.DataFrame()
+
+    df = pd.DataFrame(
+        candles,
+        columns=["ts", "open", "high", "low", "close", "volume", "oi"],
+    )
+    df["ts"] = pd.to_datetime(df["ts"], utc=True).dt.tz_convert(_IST)
+    df = df.set_index("ts").sort_index()
+    for col in ("open", "high", "low", "close", "volume", "oi"):
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+    return df[["open", "high", "low", "close", "volume", "oi"]]
+
+
 def get_expiries(instrument_key: str) -> list[date]:
     """
     GET /v2/option/contract?instrument_key=...

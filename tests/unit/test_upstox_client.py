@@ -194,3 +194,101 @@ def test_get_expiries_skips_unparseable_dates():
         )
         expiries = get_expiries("NSE_INDEX|Nifty 50")
     assert expiries == [date(2026, 4, 30), date(2026, 5, 8)]
+
+
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+
+def _fake_candles_response(rows=None):
+    rows = rows or [
+        ["2026-04-26T00:00:00+05:30", 71200.0, 71500.0, 71100.0, 71400.0, 1234, 5678],
+        ["2026-04-27T00:00:00+05:30", 71400.0, 71800.0, 71300.0, 71750.0, 1500, 6000],
+        ["2026-04-28T00:00:00+05:30", 71750.0, 72000.0, 71600.0, 71900.0, 1100, 5800],
+        ["2026-04-29T00:00:00+05:30", 71900.0, 72100.0, 71800.0, 72050.0,  900, 5500],
+        ["2026-04-30T00:00:00+05:30", 72050.0, 72300.0, 71900.0, 72200.0, 1300, 5900],
+    ]
+    return {"status": "success", "data": {"candles": rows}}
+
+
+def test_get_historical_candles_happy_path():
+    from src.broker.upstox_client import get_historical_candles
+    fixture = _fake_candles_response()
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get(url__regex=r"/v2/historical-candle/MCX_FO%7C.+/day/.+/.+").mock(
+            return_value=httpx.Response(200, json=fixture)
+        )
+        df = get_historical_candles(
+            "MCX_FO|GOLDABC", from_date=date(2026, 4, 26), to_date=date(2026, 4, 30)
+        )
+    assert isinstance(df, pd.DataFrame)
+    assert list(df.columns) == ["open", "high", "low", "close", "volume", "oi"]
+    assert len(df) == 5
+    assert df.index.tz is not None
+    assert str(df.index.tz) == "Asia/Kolkata"
+    assert df.index.is_monotonic_increasing
+    assert df["close"].iloc[-1] == 72200.0
+
+
+def test_get_historical_candles_returns_empty_on_401(caplog):
+    from src.broker.upstox_client import get_historical_candles
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get(url__regex=r"/v2/historical-candle/.+").mock(
+            return_value=httpx.Response(401, json={"error": "expired"})
+        )
+        with caplog.at_level("WARNING"):
+            df = get_historical_candles("MCX_FO|GOLDABC")
+    assert df.empty
+    assert any("upstox_client" in r.name for r in caplog.records)
+
+
+def test_get_historical_candles_returns_empty_on_5xx():
+    from src.broker.upstox_client import get_historical_candles
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get(url__regex=r"/v2/historical-candle/.+").mock(
+            return_value=httpx.Response(503)
+        )
+        df = get_historical_candles("MCX_FO|GOLDABC")
+    assert df.empty
+
+
+def test_get_historical_candles_returns_empty_on_network_error():
+    from src.broker.upstox_client import get_historical_candles
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get(url__regex=r"/v2/historical-candle/.+").mock(
+            side_effect=httpx.ConnectError("boom")
+        )
+        df = get_historical_candles("MCX_FO|GOLDABC")
+    assert df.empty
+
+
+def test_get_historical_candles_returns_empty_when_candles_missing():
+    from src.broker.upstox_client import get_historical_candles
+    fixture = {"status": "success", "data": {"candles": []}}
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get(url__regex=r"/v2/historical-candle/.+").mock(
+            return_value=httpx.Response(200, json=fixture)
+        )
+        df = get_historical_candles("MCX_FO|GOLDABC")
+    assert df.empty
+
+
+def test_get_historical_candles_default_date_range_is_90_days():
+    from src.broker.upstox_client import get_historical_candles
+    captured = {}
+
+    def _capture(request):
+        captured["path"] = request.url.path
+        return httpx.Response(200, json=_fake_candles_response())
+
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get(url__regex=r"/v2/historical-candle/.+").mock(side_effect=_capture)
+        get_historical_candles("MCX_FO|GOLDABC")
+
+    parts = captured["path"].split("/")
+    assert parts[4] == "day"
+    to_date = datetime.fromisoformat(parts[5]).date()
+    from_date = datetime.fromisoformat(parts[6]).date()
+    assert (to_date - from_date).days == 90
