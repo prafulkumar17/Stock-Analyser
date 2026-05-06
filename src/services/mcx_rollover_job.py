@@ -65,7 +65,7 @@ def _is_future_for_symbol(row: dict, symbol: str) -> bool:
     return sym == symbol.upper() and seg == "MCX_FO" and "FUT" in instr
 
 
-def _pick_active(instruments: list[dict], symbol: str, today: date) -> Optional[dict]:
+def _pick_nth(instruments: list[dict], symbol: str, today: date, n: int = 1) -> Optional[dict]:
     candidates = []
     for row in instruments:
         if not _is_future_for_symbol(row, symbol):
@@ -74,10 +74,10 @@ def _pick_active(instruments: list[dict], symbol: str, today: date) -> Optional[
         if exp is None or exp <= today:
             continue
         candidates.append((exp, row))
-    if not candidates:
+    if len(candidates) < n:
         return None
     candidates.sort(key=lambda x: x[0])
-    return candidates[0][1]
+    return candidates[n - 1][1]
 
 
 def run_rollover(today: Optional[date] = None, dry_run: bool = False) -> dict:
@@ -91,22 +91,30 @@ def run_rollover(today: Optional[date] = None, dry_run: bool = False) -> dict:
 
     diff: dict = {}
     for symbol, cfg in universe.items():
-        new_row = _pick_active(instruments, symbol, today)
+        new_row = _pick_nth(instruments, symbol, today, 1)
         if new_row is None:
             logger.warning("[mcx_rollover] %s: no future expiry found", symbol)
             continue
         new_key = new_row.get("instrument_key")
         if not new_key:
             continue
-        old_active = cfg.get("instrument_key_active")
+        old_active = cfg.get("instrument_key_active") or ""
         if new_key == old_active:
             continue
+
+        is_placeholder = "PLACEHOLDER" in old_active or not old_active.startswith("MCX_FO|")
+        if is_placeholder:
+            prev_row = _pick_nth(instruments, symbol, today, 2)
+            new_prev_key = (prev_row.get("instrument_key") if prev_row else None) or old_active
+        else:
+            new_prev_key = old_active
+
         diff[symbol] = {
             "old_active": old_active,
             "new_active": new_key,
-            "expiry": str(new_row.get("expiry")),
+            "expiry": str(_parse_expiry(new_row)),
         }
-        cfg["instrument_key_previous"] = old_active
+        cfg["instrument_key_previous"] = new_prev_key
         cfg["instrument_key_active"] = new_key
 
     if dry_run:
