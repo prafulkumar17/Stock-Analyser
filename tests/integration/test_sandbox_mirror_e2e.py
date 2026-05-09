@@ -113,3 +113,46 @@ def test_evaluate_exit_writes_sandbox_close_when_mirror_enabled(
     assert len(closes) == 1
     assert closes[0].status == "sent"
     assert closes[0].transaction_type == "SELL"  # opposite of original BUY
+
+
+from datetime import date
+
+
+def test_option_translation_emits_sandbox_open(in_memory_db, monkeypatch):
+    """When the option translation job creates an option PaperTrade,
+       the mirror should fire and a 'sent' SandboxOrder should land."""
+    from src.options import translation_job
+
+    monkeypatch.setenv("BROKER_MIRROR_ENABLED", "1")
+    monkeypatch.setattr("src.broker.paper_broker.SessionLocal",
+                        lambda: in_memory_db)
+    monkeypatch.setattr("src.broker.paper_broker.option_instrument_key",
+                        lambda u, s, e, t: "NSE_FO|54321")
+    monkeypatch.setattr("src.broker.paper_broker.upstox_client.place_order",
+                        lambda **kw: {"data": {"order_id": "opt-1"}})
+
+    # Insert an equity BrainCall the option_translation_job will pick up.
+    call = _seed_brain_call(in_memory_db, ticker="ASIANPAINT.NS",
+                            conviction=0.8, tier_conflict="Confirmed")
+    # The job consults sector. Stub it.
+    monkeypatch.setattr(translation_job, "underlying_for_sector",
+                        lambda sector: "NIFTY")
+    monkeypatch.setattr(translation_job, "get_underlying_spot",
+                        lambda u: 25000.0)
+    monkeypatch.setattr(translation_job, "pick_expiry",
+                        lambda u, h, today: date(2026, 5, 28))
+    monkeypatch.setattr(translation_job, "pick_atm_strike",
+                        lambda u, spot: 25000)
+    monkeypatch.setattr(translation_job, "get_option_premium",
+                        lambda u, s, e, t: 76.0)
+    monkeypatch.setattr("src.options.translation_job.SessionLocal",
+                        lambda: in_memory_db)
+
+    translation_job.option_translation_job()
+
+    options = (in_memory_db.query(PaperTrade)
+                 .filter_by(asset_class="option").all())
+    orders = (in_memory_db.query(SandboxOrder)
+                .filter_by(action="open").all())
+    assert len(options) >= 1
+    assert any(o.status == "sent" for o in orders)

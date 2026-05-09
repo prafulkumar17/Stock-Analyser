@@ -20,6 +20,7 @@ from src.options.chain_fetcher import (
 from src.options.strike_picker import pick_atm_strike
 from src.options.ledger_helpers import open_option_trade
 from src.ledger.allocation_guard import can_open
+from src.broker import paper_broker
 
 
 logger = logging.getLogger(__name__)
@@ -99,8 +100,9 @@ def _emit_leg(db, *, underlying, strike, expiry, option_type, premium,
     try:
         # open_option_trade calls db.commit() internally, which atomically
         # commits BOTH the BrainCall add and the PaperTrade insert.
-        open_option_trade(db, bc, premium=premium, lot_size=lot_size,
-                          lots=1, straddle_id=straddle_id)
+        trade = open_option_trade(db, bc, premium=premium, lot_size=lot_size,
+                                  lots=1, straddle_id=straddle_id)
+        paper_broker.mirror_open(trade)
     except Exception:
         db.rollback()
         raise
