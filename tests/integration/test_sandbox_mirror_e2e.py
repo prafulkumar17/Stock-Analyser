@@ -192,3 +192,27 @@ def test_option_evaluate_exit_writes_sandbox_close(in_memory_db, monkeypatch):
               .filter_by(action="close").all())
     assert any(o.status == "sent" and o.transaction_type == "SELL"
                for o in closes)
+
+
+def test_close_for_reverse_writes_sandbox_close(in_memory_db, monkeypatch):
+    """A REVERSE-triggered close should also fire mirror_close."""
+    monkeypatch.setenv("BROKER_MIRROR_ENABLED", "1")
+    monkeypatch.setattr("src.broker.paper_broker.SessionLocal",
+                        lambda: in_memory_db)
+    monkeypatch.setattr("src.broker.paper_broker.equity_instrument_key",
+                        lambda t: "NSE_EQ|INE002A01018")
+    monkeypatch.setattr("src.broker.paper_broker.upstox_client.place_order",
+                        lambda **kw: {"data": {"order_id": "rev-1"}})
+
+    call = _seed_brain_call(in_memory_db)
+    ledger = PaperTradeLedger(in_memory_db)
+    ledger.open_trade(call, current_price=2500.0)
+
+    open_trade = in_memory_db.query(PaperTrade).filter_by(status="open").first()
+    ledger.close_for_reverse(open_trade, current_price=2400.0)
+
+    closes = (in_memory_db.query(SandboxOrder)
+              .filter_by(action="close").all())
+    assert len(closes) == 1
+    assert closes[0].status == "sent"
+    assert closes[0].transaction_type == "SELL"
