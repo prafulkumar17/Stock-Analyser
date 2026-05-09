@@ -95,3 +95,28 @@ def get_option_premium(
         except (ValueError, TypeError):
             return None
     return None
+
+
+def option_instrument_key(
+    underlying: str, strike: float, expiry: date, option_type: str,
+) -> Optional[str]:
+    """
+    Resolve a specific option contract to its Upstox instrument_key.
+
+    Reads from the same chain payload used by get_option_premium. Returns
+    None if the underlying is not mapped, the chain fetch fails, or the
+    requested strike is not present.
+
+    `option_type` is 'CE' (call) or 'PE' (put).
+    """
+    instrument = _INSTRUMENT_KEY.get(underlying)
+    if instrument is None:
+        return None
+    chain = get_chain_for_expiry(instrument, expiry)
+    if chain is None:
+        return None
+    side_key = "call_options" if option_type == "CE" else "put_options"
+    for row in chain.get("data", []):
+        if row.get("strike_price") == strike:
+            return (row.get(side_key) or {}).get("instrument_key")
+    return None
