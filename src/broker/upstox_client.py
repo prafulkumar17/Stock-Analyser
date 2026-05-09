@@ -214,3 +214,58 @@ def get_expiries(instrument_key: str) -> list[date]:
     except Exception as e:
         logger.warning("[upstox_client] /v2/option/contract failed: %s", e)
         return []
+
+
+def place_order(
+    instrument_key: str,
+    quantity: int,
+    transaction_type: str,
+    *,
+    product: str = "I",
+    order_type: str = "MARKET",
+    validity: str = "DAY",
+) -> Optional[dict]:
+    """
+    POST /v2/order/place — places a single order against the configured base URL.
+
+    Returns the parsed response dict on HTTP 2xx, or None on any failure
+    (no token, network error, non-2xx, malformed JSON). Never raises.
+
+    Used by paper_broker.mirror_open / mirror_close. Caller decides whether
+    to point UPSTOX_BASE_URL at sandbox or production.
+    """
+    headers = _headers()
+    if headers is None:
+        return None
+    body = {
+        "instrument_token": instrument_key,
+        "quantity": quantity,
+        "transaction_type": transaction_type,
+        "product": product,
+        "order_type": order_type,
+        "validity": validity,
+        "price": 0,
+        "trigger_price": 0,
+        "disclosed_quantity": 0,
+        "is_amo": False,
+    }
+    try:
+        resp = httpx.post(
+            f"{_base_url()}/v2/order/place",
+            headers={**headers, "Content-Type": "application/json"},
+            json=body,
+            timeout=15.0,
+        )
+        if resp.status_code == 401:
+            logger.error("[upstox_client] AUTH FAILED on place_order — run upstox_login")
+            return None
+        if resp.status_code // 100 != 2:
+            logger.warning(
+                "[upstox_client] place_order non-2xx: %s body=%s",
+                resp.status_code, resp.text[:200],
+            )
+            return None
+        return resp.json()
+    except Exception as e:
+        logger.warning("[upstox_client] place_order error: %s", e)
+        return None
