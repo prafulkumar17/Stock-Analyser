@@ -104,8 +104,9 @@ def _record(
 
 def _mirror(action: str, trade: PaperTrade, params: dict) -> None:
     """Common path: call upstox, write SandboxOrder, swallow all errors."""
-    db = SessionLocal()
+    db = None
     try:
+        db = SessionLocal()
         try:
             resp = upstox_client.place_order(
                 instrument_key=params["instrument_key"],
@@ -130,8 +131,14 @@ def _mirror(action: str, trade: PaperTrade, params: dict) -> None:
         order_id = (resp.get("data") or {}).get("order_id")
         _record(db, trade=trade, action=action, params=params,
                 status="sent", upstox_order_id=order_id)
+    except Exception as e:
+        logger.exception(
+            "[paper_broker] %s mirror unexpected failure for trade %s: %s",
+            action, trade.trade_id, e,
+        )
     finally:
-        db.close()
+        if db is not None:
+            db.close()
 
 
 def mirror_open(trade: PaperTrade) -> None:

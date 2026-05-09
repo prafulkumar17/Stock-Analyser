@@ -225,3 +225,33 @@ def test_mirror_close_uses_opposite_transaction_type(in_memory_db, monkeypatch):
     assert rows[0].action == "close"
     assert rows[0].transaction_type == "SELL"
     assert rows[0].status == "sent"
+
+
+def test_mirror_open_swallows_session_local_failure(monkeypatch):
+    """Even if SessionLocal() itself raises, mirror_open must NOT propagate."""
+    monkeypatch.setenv("BROKER_MIRROR_ENABLED", "1")
+    monkeypatch.setattr("src.broker.paper_broker.equity_instrument_key",
+                        lambda t: "NSE_EQ|INE002A01018")
+
+    def boom():
+        raise RuntimeError("DB pool exhausted")
+
+    monkeypatch.setattr("src.broker.paper_broker.SessionLocal", boom)
+
+    # Must NOT raise
+    paper_broker.mirror_open(_equity_trade())
+
+
+def test_mirror_close_swallows_session_local_failure(monkeypatch):
+    """Same guarantee for mirror_close."""
+    monkeypatch.setenv("BROKER_MIRROR_ENABLED", "1")
+    monkeypatch.setattr("src.broker.paper_broker.equity_instrument_key",
+                        lambda t: "NSE_EQ|INE002A01018")
+
+    def boom():
+        raise RuntimeError("DB pool exhausted")
+
+    monkeypatch.setattr("src.broker.paper_broker.SessionLocal", boom)
+
+    # Must NOT raise
+    paper_broker.mirror_close(_equity_trade(), exit_reason="x")
