@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from src.broker import paper_broker
 from src.data.database import BrainCall, PaperTrade
 
 
@@ -70,6 +71,7 @@ class PaperTradeLedger:
         )
         self.db.add(trade)
         self.db.commit()
+        paper_broker.mirror_open(trade)
         return trade
 
     # ---------- Exit evaluation ----------
