@@ -350,7 +350,7 @@ class SandboxOrder(Base):
     __tablename__ = "sandbox_orders"
 
     id = Column(Integer, primary_key=True, index=True)
-    trade_id = Column(Integer, ForeignKey("paper_trades.trade_id"), index=True)
+    trade_id = Column(String, ForeignKey("paper_trades.trade_id"), index=True)
     action = Column(String, nullable=False)            # 'open' | 'close'
     instrument_key = Column(String, nullable=False)
     quantity = Column(Integer, nullable=False)

@@ -10,7 +10,7 @@ from src.data.database import PaperTrade, SandboxOrder
 
 def _equity_trade(ticker="RELIANCE.NS", direction="BUY", quantity=10):
     return PaperTrade(
-        trade_id=1, call_id="c1", ticker=ticker,
+        trade_id="t-eq-1", call_id="c1", ticker=ticker,
         direction=direction, asset_class="equity",
         quantity=quantity, entry_price=2500.0, notional_inr=25000.0,
         status="open",
@@ -22,7 +22,7 @@ def _option_trade(
     expiry=None, lots=1, lot_size=50, direction="BUY",
 ):
     return PaperTrade(
-        trade_id=2, call_id="c2", ticker=f"{underlying}-{strike}-{option_type}",
+        trade_id="t-opt-2", call_id="c2", ticker=f"{underlying}-{strike}-{option_type}",
         direction=direction, asset_class="option",
         option_underlying=underlying, option_strike=strike,
         option_type=option_type, option_expiry=expiry or date(2026, 5, 28),
@@ -34,7 +34,7 @@ def _option_trade(
 
 def _mf_trade():
     return PaperTrade(
-        trade_id=3, call_id="c3", ticker="0P0000XW9C.BO",
+        trade_id="t-mf-3", call_id="c3", ticker="0P0000XW9C.BO",
         direction="BUY", asset_class="mf", mf_scheme_code="100123",
         quantity=100, entry_price=120.0, notional_inr=12000.0, status="open",
     )
@@ -42,7 +42,7 @@ def _mf_trade():
 
 def _bare_commodity_trade():
     return PaperTrade(
-        trade_id=4, call_id="c4", ticker="MCX_GOLD",
+        trade_id="t-com-4", call_id="c4", ticker="MCX_GOLD",
         direction="BUY", asset_class="equity",  # quirk: bare commodity stored as equity
         quantity=1, entry_price=72000.0, notional_inr=72000.0, status="open",
     )

@@ -1,10 +1,13 @@
 """Tests for the SandboxOrder model."""
+from uuid import uuid4
+
 from src.data.database import SandboxOrder
 
 
 def test_sandbox_order_can_be_inserted_and_queried(in_memory_db):
+    trade_id = uuid4().hex
     row = SandboxOrder(
-        trade_id=1,
+        trade_id=trade_id,
         action="open",
         instrument_key="NSE_EQ|INE002A01018",
         quantity=10,
@@ -16,7 +19,7 @@ def test_sandbox_order_can_be_inserted_and_queried(in_memory_db):
     in_memory_db.commit()
 
     fetched = in_memory_db.query(SandboxOrder).first()
-    assert fetched.trade_id == 1
+    assert fetched.trade_id == trade_id
     assert fetched.action == "open"
     assert fetched.instrument_key == "NSE_EQ|INE002A01018"
     assert fetched.quantity == 10
@@ -28,8 +31,9 @@ def test_sandbox_order_can_be_inserted_and_queried(in_memory_db):
 
 
 def test_sandbox_order_error_row_has_no_upstox_order_id(in_memory_db):
+    trade_id = uuid4().hex
     row = SandboxOrder(
-        trade_id=2,
+        trade_id=trade_id,
         action="close",
         instrument_key="NSE_EQ|INE002A01018",
         quantity=10,
