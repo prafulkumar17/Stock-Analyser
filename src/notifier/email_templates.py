@@ -196,6 +196,7 @@ def render_daily_digest_email(
     portfolio_equity: float,
     realized_pnl_today: float,
     unrealized_pnl_total: float,
+    sandbox_mirror_stats: Optional[dict] = None,
 ) -> tuple[str, str, str]:
     """Build (subject, html_body, text_body) for the daily digest."""
     n_calls = len(calls)
@@ -217,6 +218,13 @@ def render_daily_digest_email(
         f"{n_calls} calls · {n_closed} closed · "
         f"P&L {realized_pnl_today:+,.0f} ₹"
     )
+
+    # Sandbox mirror summary line (only when feature is enabled and stats provided)
+    sandbox_line = ""
+    if sandbox_mirror_stats is not None:
+        sent = sandbox_mirror_stats.get("sent", 0)
+        err = sandbox_mirror_stats.get("error", 0)
+        sandbox_line = f"Sandbox mirror: {sent} sent, {err} errors"
 
     # Per-cell grid
     grid = _build_cell_grid(equity_calls)
@@ -341,6 +349,7 @@ def render_daily_digest_email(
         <tr><td style="padding: 4px 16px 4px 0;">Options opened today:</td>
             <td><b>{n_options}</b> ({n_options_translation} translation · {n_options_proactive} proactive)</td></tr>
       </table>
+      {f'<p style="margin: 0 0 16px; font-size: 13px; color: #6b7280;">{sandbox_line}</p>' if sandbox_line else ""}
 
       {mf_picks_html}
       {options_today_html}
@@ -397,7 +406,7 @@ TODAY AT A GLANCE
   Realized P&L today:       {realized_pnl_today:+,.0f} ₹
   Unrealized P&L on opens:  {unrealized_pnl_total:+,.0f} ₹
   Portfolio equity:         {portfolio_equity:,.0f} ₹
-
+{"  " + sandbox_line if sandbox_line else ""}
 CALLS BY CELL (today)
                          Confirmed  News-only  Conflicted
 {cell_grid_txt}

@@ -341,6 +341,21 @@ def daily_digest_job():
         portfolio_equity = cash + notional_in_open + unrealized_total
         realized_today = sum((t.realized_pnl_inr or 0) for t in closed_today)
 
+        sandbox_stats = None
+        if os.getenv("BROKER_MIRROR_ENABLED") == "1":
+            from src.data.database import SandboxOrder
+            sent_n = (db.query(SandboxOrder)
+                        .filter(SandboxOrder.created_at >= start_of_day,
+                                SandboxOrder.created_at <= end_of_day,
+                                SandboxOrder.status == "sent")
+                        .count())
+            err_n = (db.query(SandboxOrder)
+                        .filter(SandboxOrder.created_at >= start_of_day,
+                                SandboxOrder.created_at <= end_of_day,
+                                SandboxOrder.status == "error")
+                        .count())
+            sandbox_stats = {"sent": sent_n, "error": err_n}
+
         subject, html, text = render_daily_digest_email(
             digest_date=today,
             calls=calls_today,
@@ -349,6 +364,7 @@ def daily_digest_job():
             portfolio_equity=portfolio_equity,
             realized_pnl_today=realized_today,
             unrealized_pnl_total=unrealized_total,
+            sandbox_mirror_stats=sandbox_stats,
         )
 
         try:

@@ -130,3 +130,35 @@ def test_daily_digest_handles_zero_calls_day():
     )
     assert "0 calls" in subject
     assert "0" in html  # at-a-glance section still renders
+
+
+def test_daily_digest_includes_sandbox_mirror_line_when_enabled(monkeypatch):
+    from datetime import date as _date
+    from src.notifier.email_templates import render_daily_digest_email
+
+    monkeypatch.setenv("BROKER_MIRROR_ENABLED", "1")
+    subject, html, text = render_daily_digest_email(
+        digest_date=_date(2026, 5, 8),
+        calls=[], closed_trades=[], open_positions=[],
+        portfolio_equity=1_000_000, realized_pnl_today=0,
+        unrealized_pnl_total=0,
+        sandbox_mirror_stats={"sent": 5, "error": 1},
+    )
+    assert "Sandbox mirror: 5 sent, 1 errors" in text
+    assert "Sandbox mirror: 5 sent, 1 errors" in html
+
+
+def test_daily_digest_omits_sandbox_line_when_disabled(monkeypatch):
+    from datetime import date as _date
+    from src.notifier.email_templates import render_daily_digest_email
+
+    monkeypatch.setenv("BROKER_MIRROR_ENABLED", "0")
+    _subject, html, text = render_daily_digest_email(
+        digest_date=_date(2026, 5, 8),
+        calls=[], closed_trades=[], open_positions=[],
+        portfolio_equity=1_000_000, realized_pnl_today=0,
+        unrealized_pnl_total=0,
+        sandbox_mirror_stats=None,
+    )
+    assert "Sandbox mirror" not in text
+    assert "Sandbox mirror" not in html
