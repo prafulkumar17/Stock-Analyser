@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from src.broker import paper_broker
-from src.data.database import PaperTrade
+from src.data.database import PaperTrade, SandboxOrder
 
 
 def _equity_trade(ticker="RELIANCE.NS", direction="BUY", quantity=10):
@@ -112,3 +112,116 @@ def test_build_close_params_sell_becomes_buy():
 
 def test_build_close_params_skips_mf():
     assert paper_broker._build_close_params(_mf_trade()) is None
+
+
+def test_mirror_open_no_op_when_disabled(in_memory_db, monkeypatch):
+    monkeypatch.setenv("BROKER_MIRROR_ENABLED", "0")
+    monkeypatch.setattr("src.broker.paper_broker.SessionLocal",
+                        lambda: in_memory_db)
+    called = {"n": 0}
+    monkeypatch.setattr("src.broker.paper_broker.upstox_client.place_order",
+                        lambda **kw: called.__setitem__("n", called["n"] + 1) or {})
+
+    paper_broker.mirror_open(_equity_trade())
+
+    assert called["n"] == 0
+    assert in_memory_db.query(SandboxOrder).count() == 0
+
+
+def test_mirror_open_skips_mf_silently(in_memory_db, monkeypatch):
+    monkeypatch.setenv("BROKER_MIRROR_ENABLED", "1")
+    monkeypatch.setattr("src.broker.paper_broker.SessionLocal",
+                        lambda: in_memory_db)
+    called = {"n": 0}
+    monkeypatch.setattr("src.broker.paper_broker.upstox_client.place_order",
+                        lambda **kw: called.__setitem__("n", called["n"] + 1) or {})
+
+    paper_broker.mirror_open(_mf_trade())
+
+    assert called["n"] == 0
+    assert in_memory_db.query(SandboxOrder).count() == 0
+
+
+def test_mirror_open_records_sent_on_success(in_memory_db, monkeypatch):
+    monkeypatch.setenv("BROKER_MIRROR_ENABLED", "1")
+    monkeypatch.setattr("src.broker.paper_broker.SessionLocal",
+                        lambda: in_memory_db)
+    monkeypatch.setattr("src.broker.paper_broker.equity_instrument_key",
+                        lambda t: "NSE_EQ|INE002A01018")
+    monkeypatch.setattr("src.broker.paper_broker.upstox_client.place_order",
+                        lambda **kw: {"data": {"order_id": "abc"}})
+
+    trade = _equity_trade()
+    paper_broker.mirror_open(trade)
+
+    rows = in_memory_db.query(SandboxOrder).all()
+    assert len(rows) == 1
+    assert rows[0].status == "sent"
+    assert rows[0].action == "open"
+    assert rows[0].upstox_order_id == "abc"
+    assert rows[0].instrument_key == "NSE_EQ|INE002A01018"
+    assert rows[0].quantity == 10
+    assert rows[0].transaction_type == "BUY"
+
+
+def test_mirror_open_records_error_on_none_response(in_memory_db, monkeypatch):
+    monkeypatch.setenv("BROKER_MIRROR_ENABLED", "1")
+    monkeypatch.setattr("src.broker.paper_broker.SessionLocal",
+                        lambda: in_memory_db)
+    monkeypatch.setattr("src.broker.paper_broker.equity_instrument_key",
+                        lambda t: "NSE_EQ|INE002A01018")
+    monkeypatch.setattr("src.broker.paper_broker.upstox_client.place_order",
+                        lambda **kw: None)
+
+    paper_broker.mirror_open(_equity_trade())
+
+    rows = in_memory_db.query(SandboxOrder).all()
+    assert len(rows) == 1
+    assert rows[0].status == "error"
+    assert rows[0].upstox_order_id is None
+    assert rows[0].error_msg is not None
+    assert "place_order returned None" in rows[0].error_msg
+
+
+def test_mirror_open_records_error_on_exception(in_memory_db, monkeypatch):
+    monkeypatch.setenv("BROKER_MIRROR_ENABLED", "1")
+    monkeypatch.setattr("src.broker.paper_broker.SessionLocal",
+                        lambda: in_memory_db)
+    monkeypatch.setattr("src.broker.paper_broker.equity_instrument_key",
+                        lambda t: "NSE_EQ|INE002A01018")
+
+    def raising(**kw):
+        raise RuntimeError("boom")
+    monkeypatch.setattr("src.broker.paper_broker.upstox_client.place_order",
+                        raising)
+
+    # Must NOT raise
+    paper_broker.mirror_open(_equity_trade())
+
+    rows = in_memory_db.query(SandboxOrder).all()
+    assert len(rows) == 1
+    assert rows[0].status == "error"
+    assert "boom" in (rows[0].error_msg or "")
+
+
+def test_mirror_close_uses_opposite_transaction_type(in_memory_db, monkeypatch):
+    monkeypatch.setenv("BROKER_MIRROR_ENABLED", "1")
+    monkeypatch.setattr("src.broker.paper_broker.SessionLocal",
+                        lambda: in_memory_db)
+    monkeypatch.setattr("src.broker.paper_broker.equity_instrument_key",
+                        lambda t: "NSE_EQ|INE002A01018")
+    captured = {}
+    def fake_place(**kw):
+        captured.update(kw)
+        return {"data": {"order_id": "xyz"}}
+    monkeypatch.setattr("src.broker.paper_broker.upstox_client.place_order",
+                        fake_place)
+
+    trade = _equity_trade(direction="BUY")
+    paper_broker.mirror_close(trade, exit_reason="target_hit")
+
+    assert captured["transaction_type"] == "SELL"
+    rows = in_memory_db.query(SandboxOrder).all()
+    assert rows[0].action == "close"
+    assert rows[0].transaction_type == "SELL"
+    assert rows[0].status == "sent"

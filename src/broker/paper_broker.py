@@ -79,3 +79,96 @@ def _build_close_params(trade: PaperTrade) -> Optional[dict]:
     if base is None:
         return None
     return {**base, "transaction_type": _flip(base["transaction_type"])}
+
+
+def _record(
+    db: Session, *, trade: PaperTrade, action: str, params: dict,
+    status: str, upstox_order_id: Optional[str] = None,
+    error_msg: Optional[str] = None,
+) -> None:
+    try:
+        db.add(SandboxOrder(
+            trade_id=trade.trade_id,
+            action=action,
+            instrument_key=params["instrument_key"],
+            quantity=params["quantity"],
+            transaction_type=params["transaction_type"],
+            status=status,
+            upstox_order_id=upstox_order_id,
+            error_msg=error_msg,
+        ))
+        db.commit()
+    except Exception as e:
+        logger.exception("[paper_broker] failed to record SandboxOrder: %s", e)
+
+
+def _mirror(action: str, trade: PaperTrade, params: dict) -> None:
+    """Common path: call upstox, write SandboxOrder, swallow all errors."""
+    db = SessionLocal()
+    try:
+        try:
+            resp = upstox_client.place_order(
+                instrument_key=params["instrument_key"],
+                quantity=params["quantity"],
+                transaction_type=params["transaction_type"],
+            )
+        except Exception as e:
+            logger.warning(
+                "[paper_broker] %s mirror raised for trade %s: %s",
+                action, trade.trade_id, e,
+            )
+            _record(db, trade=trade, action=action, params=params,
+                    status="error", error_msg=str(e))
+            return
+
+        if resp is None:
+            _record(db, trade=trade, action=action, params=params,
+                    status="error",
+                    error_msg="place_order returned None (auth/network/4xx)")
+            return
+
+        order_id = (resp.get("data") or {}).get("order_id")
+        _record(db, trade=trade, action=action, params=params,
+                status="sent", upstox_order_id=order_id)
+    finally:
+        db.close()
+
+
+def mirror_open(trade: PaperTrade) -> None:
+    """
+    Best-effort: place an open order in Upstox sandbox for this trade.
+    Never raises. Silent no-op when mirror is disabled or asset class is
+    not mirrorable (mf, bare MCX commodity ticker).
+    """
+    if not _should_mirror():
+        return
+    try:
+        params = _build_open_params(trade)
+    except Exception as e:
+        logger.exception("[paper_broker] open params build failed: %s", e)
+        return
+    if params is None:
+        return
+    _mirror("open", trade, params)
+
+
+def mirror_close(trade: PaperTrade, exit_reason: str) -> None:
+    """
+    Best-effort: place a close order in Upstox sandbox for this trade.
+    Same shape as mirror_open but transaction_type is flipped.
+    `exit_reason` is logged but not stored on the order row (column-light by design).
+    """
+    if not _should_mirror():
+        return
+    try:
+        params = _build_close_params(trade)
+    except Exception as e:
+        logger.exception("[paper_broker] close params build failed: %s", e)
+        return
+    if params is None:
+        return
+    logger.info(
+        "[paper_broker] mirror_close trade=%s reason=%s",
+        trade.trade_id, exit_reason,
+    )
+    _mirror("close", trade, params)
