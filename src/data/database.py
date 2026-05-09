@@ -341,6 +341,26 @@ class PositionAnalysisResult(Base):
     error = Column(Text, nullable=True)
 
 
+class SandboxOrder(Base):
+    """Append-only event log of Upstox sandbox order attempts.
+
+    One row per mirror_open / mirror_close call. status is 'sent' or 'error'.
+    Failed mirrors live here for triage; we never auto-retry (best-effort by design).
+    """
+    __tablename__ = "sandbox_orders"
+
+    id = Column(Integer, primary_key=True, index=True)
+    trade_id = Column(Integer, ForeignKey("paper_trades.trade_id"), index=True)
+    action = Column(String, nullable=False)            # 'open' | 'close'
+    instrument_key = Column(String, nullable=False)
+    quantity = Column(Integer, nullable=False)
+    transaction_type = Column(String, nullable=False)  # 'BUY' | 'SELL'
+    status = Column(String, nullable=False)            # 'sent' | 'error'
+    upstox_order_id = Column(String, nullable=True)
+    error_msg = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 def init_db():
     """Initialize the database schema."""
     Base.metadata.create_all(bind=engine)
