@@ -37,6 +37,22 @@ def _headers() -> Optional[dict]:
     }
 
 
+def _sandbox_base_url() -> str:
+    return os.environ.get("UPSTOX_SANDBOX_BASE_URL", "https://api-sandbox.upstox.com")
+
+
+def _sandbox_headers() -> Optional[dict]:
+    token = os.environ.get("UPSTOX_SANDBOX_ACCESS_TOKEN", "").strip()
+    if not token:
+        logger.warning("[upstox_client] no sandbox access token — UPSTOX_SANDBOX_ACCESS_TOKEN not set")
+        return None
+    return {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+        "Api-Version": "2.0",
+    }
+
+
 def get_chain_for_expiry(instrument_key: str, expiry: date) -> Optional[dict]:
     """
     GET /v2/option/chain?instrument_key=...&expiry_date=YYYY-MM-DD
@@ -226,15 +242,16 @@ def place_order(
     validity: str = "DAY",
 ) -> Optional[dict]:
     """
-    POST /v2/order/place — places a single order against the configured base URL.
+    POST /v2/order/place — places a single order against the sandbox endpoint.
 
     Returns the parsed response dict on HTTP 2xx, or None on any failure
     (no token, network error, non-2xx, malformed JSON). Never raises.
 
-    Used by paper_broker.mirror_open / mirror_close. Caller decides whether
-    to point UPSTOX_BASE_URL at sandbox or production.
+    Used by paper_broker.mirror_open / mirror_close. Always targets the
+    sandbox endpoint (UPSTOX_SANDBOX_BASE_URL / UPSTOX_SANDBOX_ACCESS_TOKEN)
+    so that live data-fetching credentials are never affected.
     """
-    headers = _headers()
+    headers = _sandbox_headers()
     if headers is None:
         return None
     body = {
@@ -251,7 +268,7 @@ def place_order(
     }
     try:
         resp = httpx.post(
-            f"{_base_url()}/v2/order/place",
+            f"{_sandbox_base_url()}/v2/order/place",
             headers={**headers, "Content-Type": "application/json"},
             json=body,
             timeout=15.0,

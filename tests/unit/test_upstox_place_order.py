@@ -8,8 +8,8 @@ from src.broker.upstox_client import place_order
 
 @pytest.fixture(autouse=True)
 def _set_token(monkeypatch):
-    monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "test-token")
-    monkeypatch.setenv("UPSTOX_BASE_URL", "https://api-sandbox.upstox.com")
+    monkeypatch.setenv("UPSTOX_SANDBOX_ACCESS_TOKEN", "test-token")
+    monkeypatch.setenv("UPSTOX_SANDBOX_BASE_URL", "https://api-sandbox.upstox.com")
 
 
 @respx.mock
@@ -82,7 +82,7 @@ def test_place_order_returns_none_on_network_error():
 
 
 def test_place_order_returns_none_when_token_missing(monkeypatch):
-    monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "")
+    monkeypatch.setenv("UPSTOX_SANDBOX_ACCESS_TOKEN", "")
     result = place_order(
         instrument_key="NSE_EQ|INE002A01018",
         quantity=10,
