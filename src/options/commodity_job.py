@@ -25,6 +25,7 @@ from src.options.chain_fetcher import (
 from src.options.strike_picker import pick_atm_strike, pick_expiry
 from src.options.ledger_helpers import open_option_trade
 from src.ledger.allocation_guard import can_open
+from src.broker import paper_broker
 
 
 logger = logging.getLogger(__name__)
@@ -174,10 +175,11 @@ def commodity_option_emit_job():
                 )
                 db.add(option_call)
                 try:
-                    open_option_trade(
+                    trade = open_option_trade(
                         db, option_call,
                         premium=premium, lot_size=lot_size, lots=1, straddle_id=None,
                     )
+                    paper_broker.mirror_open(trade)
                     emitted += 1
                 except Exception:
                     db.rollback()
