@@ -64,3 +64,45 @@ re-run the command and the next 5-minute tick will recover.
   Derivatives) is enabled in your Upstox app's Active Segments. The chain
   fetcher cannot distinguish "MCX disabled" from "transient network error" —
   both surface as empty data downstream.
+
+## Sandbox mirror (paper trading via Upstox sandbox)
+
+To have every paper-trade open and close also placed in the Upstox **sandbox**
+environment so you can see the brain's portfolio in the Upstox app:
+
+1. Create a **separate** Upstox developer app for sandbox use at
+   https://account.upstox.com/developer/apps. Use a different name from your
+   live app (e.g. `stock-codd-sandbox`). Same redirect URI rules.
+2. Note its API key + secret. **Do not reuse the live app's credentials.**
+3. Find Upstox's sandbox base URL from their developer docs (typically
+   `https://api-sandbox.upstox.com`).
+4. Update `.env`:
+   ```
+   UPSTOX_BASE_URL=https://api-sandbox.upstox.com
+   UPSTOX_API_KEY=<sandbox-app-api-key>
+   UPSTOX_API_SECRET=<sandbox-app-api-secret>
+   UPSTOX_ACCESS_TOKEN=
+   BROKER_MIRROR_ENABLED=1
+   ```
+5. Run the OAuth login (same script, just runs against the sandbox app now):
+   ```
+   python -m src.broker.upstox_login
+   ```
+6. Restart the backend.
+
+Each new paper trade will fire a market order against the sandbox endpoint.
+Inspect outcomes:
+
+```
+sqlite3 test.db "SELECT * FROM sandbox_orders ORDER BY id DESC LIMIT 10;"
+```
+
+Daily digest emails will include a line: `Sandbox mirror: X sent, Y errors`.
+Failed mirrors do **not** affect the local paper-trade ledger.
+
+Out of scope today (will be added later if needed):
+- Backfill of existing open paper trades to sandbox
+- Auto-retry of failed mirrors
+- Cash / position reconciliation
+- Mutual fund mirror (Upstox sandbox doesn't support MF orders)
+- Bare MCX commodity signals (these are spot signals, not orderable)
