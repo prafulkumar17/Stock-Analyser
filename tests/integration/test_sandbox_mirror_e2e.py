@@ -12,7 +12,8 @@ from src.notifier.ledger import PaperTradeLedger
 
 
 def _seed_brain_call(db, *, ticker="RELIANCE.NS", direction="BUY",
-                     conviction=0.8, tier_conflict="Confirmed"):
+                     conviction=0.8, tier_conflict="Confirmed",
+                     target_price=None, stop_loss=None):
     call = BrainCall(
         call_id="c1", article_id="a1", ticker=ticker, direction=direction,
         entry_price="2500", entry_window="x", time_horizon_days=5, reasoning="x",
@@ -20,6 +21,7 @@ def _seed_brain_call(db, *, ticker="RELIANCE.NS", direction="BUY",
         ripple_chain_json="[]", source_news_json="[]",
         per_asset_snapshot_json="{}", thesis_id="t1",
         emit_market_state="open", data_freshness="fresh", hour_bucket=12345,
+        target_price=target_price, stop_loss=stop_loss,
     )
     db.add(call); db.commit()
     return call
@@ -84,3 +86,30 @@ def test_open_trade_does_nothing_when_mirror_disabled(
 
     assert in_memory_db.query(PaperTrade).count() == 1
     assert in_memory_db.query(SandboxOrder).count() == 0
+
+
+def test_evaluate_exit_writes_sandbox_close_when_mirror_enabled(
+    in_memory_db, monkeypatch,
+):
+    monkeypatch.setenv("BROKER_MIRROR_ENABLED", "1")
+    monkeypatch.setattr("src.broker.paper_broker.SessionLocal",
+                        lambda: in_memory_db)
+    monkeypatch.setattr("src.broker.paper_broker.equity_instrument_key",
+                        lambda t: "NSE_EQ|INE002A01018")
+    monkeypatch.setattr("src.broker.paper_broker.upstox_client.place_order",
+                        lambda **kw: {"data": {"order_id": "close-1"}})
+
+    call = _seed_brain_call(in_memory_db, target_price=2750.0, stop_loss=2400.0)
+    ledger = PaperTradeLedger(in_memory_db)
+    ledger.open_trade(call, current_price=2500.0)
+
+    trade = in_memory_db.query(PaperTrade).first()
+    # Force a target hit by passing a price comfortably above the recorded target
+    triggered = ledger.evaluate_exit(trade, current_price=trade.target_price * 1.10)
+    assert triggered is True
+
+    closes = (in_memory_db.query(SandboxOrder)
+              .filter_by(action="close").all())
+    assert len(closes) == 1
+    assert closes[0].status == "sent"
+    assert closes[0].transaction_type == "SELL"  # opposite of original BUY

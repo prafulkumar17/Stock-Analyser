@@ -92,6 +92,7 @@ class PaperTradeLedger:
                (trade.direction == "SELL" and current_price <= trade.target_price):
                 self._close(trade, exit_price=trade.target_price,
                             reason="closed_target")
+                paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
                 return True
 
         # 2. Stop hit
@@ -99,11 +100,13 @@ class PaperTradeLedger:
             if (trade.direction == "BUY" and current_price <= trade.stop_loss) or \
                (trade.direction == "SELL" and current_price >= trade.stop_loss):
                 self._close(trade, exit_price=trade.stop_loss, reason="closed_stop")
+                paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
                 return True
 
         # 3. Time expired
         if trade.expires_at is not None and datetime.utcnow() >= trade.expires_at:
             self._close(trade, exit_price=current_price, reason="closed_time")
+            paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
             return True
 
         # No exit — just MTM
@@ -115,6 +118,7 @@ class PaperTradeLedger:
         if trade.status != "open":
             return
         self._close(trade, exit_price=current_price, reason="closed_reverse")
+        paper_broker.mirror_close(trade, exit_reason="reverse")
 
     # ---------- Internal ----------
 
