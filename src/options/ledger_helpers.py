@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from src.broker import paper_broker
 from src.data.database import BrainCall, PaperTrade
 
 
@@ -104,12 +105,14 @@ def evaluate_exit_option(
     if current_premium >= target_price:
         _close(trade, exit_price=target_price, reason="closed_target")
         db.commit()
+        paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
         return True
 
     # 2. Stop hit (premium has dropped to 50% or less)
     if current_premium <= stop_price:
         _close(trade, exit_price=stop_price, reason="closed_stop")
         db.commit()
+        paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
         return True
 
     # 3. Expiry-day-minus-1 forced close
@@ -118,6 +121,7 @@ def evaluate_exit_option(
         if date.today() >= force_close_date:
             _close(trade, exit_price=current_premium, reason="closed_time")
             db.commit()
+            paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
             return True
 
     # No exit — just MTM

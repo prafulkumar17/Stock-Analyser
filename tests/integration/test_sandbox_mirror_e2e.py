@@ -156,3 +156,39 @@ def test_option_translation_emits_sandbox_open(in_memory_db, monkeypatch):
                 .filter_by(action="open").all())
     assert len(options) >= 1
     assert any(o.status == "sent" for o in orders)
+
+
+def test_option_evaluate_exit_writes_sandbox_close(in_memory_db, monkeypatch):
+    from uuid import uuid4
+    from src.options.ledger_helpers import evaluate_exit_option
+
+    # Seed an open option trade directly
+    trade = PaperTrade(
+        trade_id=uuid4().hex,
+        call_id="c-opt", ticker="NIFTY-25000-CE", direction="BUY",
+        asset_class="option", option_underlying="NIFTY",
+        option_strike=25000, option_type="CE",
+        option_expiry=date(2026, 5, 28),
+        option_lots=1, option_lot_size=50,
+        quantity=50, entry_price=76.0, notional_inr=3800.0,
+        target_price=120.0, stop_loss=50.0,
+        status="open", opened_at=datetime.utcnow(),
+    )
+    in_memory_db.add(trade); in_memory_db.commit()
+
+    monkeypatch.setenv("BROKER_MIRROR_ENABLED", "1")
+    monkeypatch.setattr("src.broker.paper_broker.SessionLocal",
+                        lambda: in_memory_db)
+    monkeypatch.setattr("src.broker.paper_broker.option_instrument_key",
+                        lambda u, s, e, t: "NSE_FO|54321")
+    monkeypatch.setattr("src.broker.paper_broker.upstox_client.place_order",
+                        lambda **kw: {"data": {"order_id": "close-opt-1"}})
+
+    # entry=76.0; OPTION_TARGET_RATIO=2.0 → target=152.0; pass 155.0 to trigger it
+    triggered = evaluate_exit_option(in_memory_db, trade, current_premium=155.0)
+    assert triggered is True
+
+    closes = (in_memory_db.query(SandboxOrder)
+              .filter_by(action="close").all())
+    assert any(o.status == "sent" and o.transaction_type == "SELL"
+               for o in closes)
