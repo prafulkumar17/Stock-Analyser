@@ -117,6 +117,6 @@ def option_instrument_key(
         return None
     side_key = "call_options" if option_type == "CE" else "put_options"
     for row in chain.get("data", []):
-        if row.get("strike_price") == strike:
+        if float(row.get("strike_price", -1)) == float(strike):
             return (row.get(side_key) or {}).get("instrument_key")
     return None
