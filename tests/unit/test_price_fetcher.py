@@ -1,8 +1,9 @@
-"""Tests for the price fetcher (yfinance wrapper with per-day cache)."""
+"""Tests for the price fetcher (Upstox-first, yfinance fallback, per-day cache)."""
 from datetime import date
 from unittest.mock import patch, MagicMock
 
 import pandas as pd
+import pytest
 
 from src.notifier.price_fetcher import get_close_price, _CACHE, _normalize_ticker
 
@@ -12,12 +13,21 @@ def setup_function():
     _CACHE.clear()
 
 
+def _stub_no_upstox(monkeypatch):
+    """Force the equity & MCX resolvers to miss so yfinance is the path."""
+    monkeypatch.setattr("src.notifier.price_fetcher.equity_instrument_key",
+                        lambda t: None)
+    monkeypatch.setattr("src.notifier.price_fetcher.mcx_instrument_key",
+                        lambda t: None)
+
+
 def _fake_history(price: float):
     """Build a yfinance-shaped DataFrame with one row."""
     return pd.DataFrame({"Close": [price]})
 
 
-def test_get_close_price_returns_today_close():
+def test_get_close_price_returns_today_close(monkeypatch):
+    _stub_no_upstox(monkeypatch)
     fake_ticker = MagicMock()
     fake_ticker.history.return_value = _fake_history(478.50)
     with patch("src.notifier.price_fetcher.yf.Ticker", return_value=fake_ticker):
@@ -25,8 +35,9 @@ def test_get_close_price_returns_today_close():
     assert price == 478.50
 
 
-def test_get_close_price_caches_within_same_day():
+def test_get_close_price_caches_within_same_day(monkeypatch):
     """Second call on same day should NOT hit yfinance again."""
+    _stub_no_upstox(monkeypatch)
     fake_ticker = MagicMock()
     fake_ticker.history.return_value = _fake_history(478.50)
     with patch("src.notifier.price_fetcher.yf.Ticker",
@@ -36,8 +47,9 @@ def test_get_close_price_caches_within_same_day():
     assert mock_yf.call_count == 1
 
 
-def test_get_close_price_returns_none_on_empty():
+def test_get_close_price_returns_none_on_empty(monkeypatch):
     """Delisted/no-data tickers return None, not exception."""
+    _stub_no_upstox(monkeypatch)
     fake_ticker = MagicMock()
     fake_ticker.history.return_value = pd.DataFrame()
     with patch("src.notifier.price_fetcher.yf.Ticker", return_value=fake_ticker):
@@ -45,8 +57,9 @@ def test_get_close_price_returns_none_on_empty():
     assert price is None
 
 
-def test_get_close_price_returns_none_on_exception():
+def test_get_close_price_returns_none_on_exception(monkeypatch):
     """Network failures return None, not exception (don't poison the MTM batch)."""
+    _stub_no_upstox(monkeypatch)
     with patch("src.notifier.price_fetcher.yf.Ticker",
                side_effect=RuntimeError("network down")):
         price = get_close_price("IGL.NS")
@@ -80,8 +93,9 @@ def test_normalize_ticker_index_caret_passes_through():
     assert _normalize_ticker("^NSEI") == "^NSEI"
 
 
-def test_get_close_price_normalizes_before_fetch():
+def test_get_close_price_normalizes_before_fetch(monkeypatch):
     """get_close_price('INFY') must call yfinance with 'INFY.NS', not 'INFY'."""
+    _stub_no_upstox(monkeypatch)
     fake_ticker = MagicMock()
     fake_ticker.history.return_value = _fake_history(1500.0)
     with patch("src.notifier.price_fetcher.yf.Ticker",
@@ -89,3 +103,77 @@ def test_get_close_price_normalizes_before_fetch():
         price = get_close_price("INFY")
     mock_yf.assert_called_once_with("INFY.NS")
     assert price == 1500.0
+
+
+# --- Upstox-first path -------------------------------------------------------
+
+
+def test_uses_upstox_for_equity_when_resolved(monkeypatch):
+    """Equity ticker that resolves to an Upstox key uses Upstox spot, not yfinance."""
+    monkeypatch.setattr("src.notifier.price_fetcher.equity_instrument_key",
+                        lambda t: "NSE_EQ|INE094A01015" if t == "HPCL.NS" else None)
+    monkeypatch.setattr("src.notifier.price_fetcher.mcx_instrument_key",
+                        lambda t: None)
+    monkeypatch.setattr("src.notifier.price_fetcher.upstox_get_spot",
+                        lambda key: 412.75)
+    with patch("src.notifier.price_fetcher.yf.Ticker") as mock_yf:
+        price = get_close_price("HPCL.NS")
+    assert price == 412.75
+    mock_yf.assert_not_called()
+
+
+def test_uses_upstox_for_mcx_when_resolved(monkeypatch):
+    """MCX ticker that resolves to an Upstox FUT key uses Upstox spot, not yfinance."""
+    monkeypatch.setattr("src.notifier.price_fetcher.equity_instrument_key",
+                        lambda t: None)
+    monkeypatch.setattr("src.notifier.price_fetcher.mcx_instrument_key",
+                        lambda t: "MCX_FO|459277" if t == "MCX_GOLD" else None)
+    monkeypatch.setattr("src.notifier.price_fetcher.upstox_get_spot",
+                        lambda key: 73250.0)
+    with patch("src.notifier.price_fetcher.yf.Ticker") as mock_yf:
+        price = get_close_price("MCX_GOLD")
+    assert price == 73250.0
+    mock_yf.assert_not_called()
+
+
+def test_falls_back_to_yfinance_when_upstox_returns_none(monkeypatch):
+    """Upstox key resolves but spot endpoint returns None → fall through to yfinance."""
+    monkeypatch.setattr("src.notifier.price_fetcher.equity_instrument_key",
+                        lambda t: "NSE_EQ|FAKE")
+    monkeypatch.setattr("src.notifier.price_fetcher.mcx_instrument_key",
+                        lambda t: None)
+    monkeypatch.setattr("src.notifier.price_fetcher.upstox_get_spot",
+                        lambda key: None)
+    fake_ticker = MagicMock()
+    fake_ticker.history.return_value = _fake_history(99.99)
+    with patch("src.notifier.price_fetcher.yf.Ticker",
+               return_value=fake_ticker) as mock_yf:
+        price = get_close_price("RELIANCE.NS")
+    assert price == 99.99
+    mock_yf.assert_called_once_with("RELIANCE.NS")
+
+
+def test_unmapped_pattern_skips_upstox_and_uses_yfinance(monkeypatch):
+    """Index symbol like ^NSEI shouldn't even try Upstox — straight to yfinance."""
+    eq_calls = {"n": 0}
+    mcx_calls = {"n": 0}
+
+    def eq(t):
+        eq_calls["n"] += 1
+        return None
+    def mcx(t):
+        mcx_calls["n"] += 1
+        return None
+
+    monkeypatch.setattr("src.notifier.price_fetcher.equity_instrument_key", eq)
+    monkeypatch.setattr("src.notifier.price_fetcher.mcx_instrument_key", mcx)
+    monkeypatch.setattr("src.notifier.price_fetcher.upstox_get_spot",
+                        lambda key: pytest.fail("upstox should NOT be called for ^NSEI"))
+    fake_ticker = MagicMock()
+    fake_ticker.history.return_value = _fake_history(22500.0)
+    with patch("src.notifier.price_fetcher.yf.Ticker", return_value=fake_ticker):
+        price = get_close_price("^NSEI")
+    assert price == 22500.0
+    # Neither resolver was called for an index symbol
+    assert eq_calls["n"] == 0
+    assert mcx_calls["n"] == 0
