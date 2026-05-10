@@ -2,10 +2,12 @@
 from unittest.mock import patch
 from uuid import uuid4
 
+from src.brain.rate_limiter import BrainRateLimitedError
 from src.brain.schemas import (
     Article, Call, NewsSource, PerAssetSnapshot,
 )
 from src.data.database import BrainCall, SchedulerJobRun
+from src.scheduler import jobs as jobs_module
 from src.scheduler.jobs import news_poll_job
 
 
@@ -85,7 +87,93 @@ def test_news_poll_continues_on_per_article_failure(in_memory_db, monkeypatch):
     assert len(rows) == 1  # only a2's call
     runs = in_memory_db.query(SchedulerJobRun).all()
     assert runs[0].status == "success"
-    assert "2 articles, 1 calls emitted" in runs[0].summary
+    assert "2 articles" in runs[0].summary
+    assert "1 calls emitted" in runs[0].summary
+
+
+def test_news_poll_circuit_breaks_on_consecutive_rate_limits(
+    in_memory_db, monkeypatch
+):
+    """N consecutive BrainRateLimitedError raises should abort the loop."""
+    arts = [_sample_article(aid=f"a{i}", title="x") for i in range(20)]
+    seen: list[str] = []
+
+    def fake_run_brain(art, db):
+        seen.append(art.article_id)
+        raise BrainRateLimitedError("rate-limited")
+
+    monkeypatch.setattr("src.scheduler.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.scheduler.jobs.ingest_all", lambda db: arts)
+    monkeypatch.setattr("src.scheduler.jobs.run_brain_for_article", fake_run_brain)
+    monkeypatch.setattr(jobs_module, "NEWS_POLL_RATE_LIMIT_BREAK", 3)
+
+    news_poll_job()
+
+    # Should have stopped after the 3rd rate-limit, not processed all 20.
+    assert len(seen) == 3
+    runs = in_memory_db.query(SchedulerJobRun).all()
+    assert runs[0].status == "success"
+    assert "rate_limit_circuit_break" in runs[0].summary
+    assert "20 articles" in runs[0].summary
+    assert "0 processed" in runs[0].summary
+
+
+def test_news_poll_resets_rate_limit_counter_on_success(
+    in_memory_db, monkeypatch
+):
+    """A successful article between rate-limits should NOT trip the breaker."""
+    arts = [_sample_article(aid=f"a{i}", title="x") for i in range(6)]
+    sequence = iter([
+        BrainRateLimitedError("rl"),
+        BrainRateLimitedError("rl"),
+        None,  # success
+        BrainRateLimitedError("rl"),
+        BrainRateLimitedError("rl"),
+        None,  # success — keeps the counter from reaching 3
+    ])
+
+    def fake_run_brain(art, db):
+        outcome = next(sequence)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return []  # success with 0 emitted calls
+
+    monkeypatch.setattr("src.scheduler.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.scheduler.jobs.ingest_all", lambda db: arts)
+    monkeypatch.setattr("src.scheduler.jobs.run_brain_for_article", fake_run_brain)
+    monkeypatch.setattr(jobs_module, "NEWS_POLL_RATE_LIMIT_BREAK", 3)
+
+    news_poll_job()
+
+    runs = in_memory_db.query(SchedulerJobRun).all()
+    assert runs[0].status == "success"
+    assert "rate_limit_circuit_break" not in runs[0].summary
+    assert "6 articles" in runs[0].summary
+
+
+def test_news_poll_stops_when_budget_exceeded(in_memory_db, monkeypatch):
+    """Wall-clock budget should stop iteration even if articles remain."""
+    arts = [_sample_article(aid=f"a{i}", title="x") for i in range(50)]
+    seen: list[str] = []
+
+    def fake_run_brain(art, db):
+        seen.append(art.article_id)
+        return []
+
+    # Force the budget effectively to zero — first deadline-check exits.
+    monkeypatch.setattr(jobs_module, "NEWS_POLL_BUDGET_SEC", 0)
+    monkeypatch.setattr("src.scheduler.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.scheduler.jobs.ingest_all", lambda db: arts)
+    monkeypatch.setattr("src.scheduler.jobs.run_brain_for_article", fake_run_brain)
+
+    news_poll_job()
+
+    # Budget=0 means the first deadline check fires before any article runs.
+    assert seen == []
+    runs = in_memory_db.query(SchedulerJobRun).all()
+    assert runs[0].status == "success"
+    assert "budget_exceeded" in runs[0].summary
+    assert "50 articles" in runs[0].summary
 
 
 def test_news_poll_marks_run_error_on_fatal_failure(in_memory_db, monkeypatch):

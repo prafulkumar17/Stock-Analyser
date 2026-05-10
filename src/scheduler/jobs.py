@@ -7,6 +7,7 @@ are caught and logged so one bad article/ticker doesn't poison the whole run.
 """
 import json
 import logging
+import os
 import time
 from datetime import datetime, timedelta
 from uuid import uuid4
@@ -14,6 +15,7 @@ from uuid import uuid4
 from src.agents.market_scanner import MarketScanner
 from src.brain.news_ingestion import ingest_all
 from src.brain.orchestrator import run_brain_for_article
+from src.brain.rate_limiter import BrainRateLimitedError
 from src.data.database import (
     ActiveThesis, BrainCall, BrainRunLog,
     PerAssetSnapshotCache, SessionLocal, SchedulerJobRun,
@@ -28,6 +30,16 @@ from src.scheduler.sectors import (
 logger = logging.getLogger(__name__)
 
 
+# Wall-clock budget for one news_poll run. The job is scheduled every 15 min
+# with max_instances=1, so a stuck run holds the slot. Default leaves ~5 min
+# headroom before the next firing.
+NEWS_POLL_BUDGET_SEC = int(os.getenv("NEWS_POLL_BUDGET_SEC", "600"))
+# Bail out after this many consecutive ripple_expand calls fail with a
+# persistent rate-limit. Prevents a 5-hour grind through every article when
+# the LLM provider is throttling us.
+NEWS_POLL_RATE_LIMIT_BREAK = int(os.getenv("NEWS_POLL_RATE_LIMIT_BREAK", "5"))
+
+
 def news_poll_job():
     """Pull from all news sources -> run brain on each -> tag emitted calls with sector."""
     db = SessionLocal()
@@ -36,20 +48,46 @@ def news_poll_job():
     try:
         articles = ingest_all(db)
         emitted_total = 0
+        processed = 0
+        consecutive_rate_limits = 0
+        early_exit: str | None = None
+        deadline = time.monotonic() + NEWS_POLL_BUDGET_SEC
         for article in articles:
+            if time.monotonic() >= deadline:
+                early_exit = "budget_exceeded"
+                break
             try:
                 ids = run_brain_for_article(article, db)
+                consecutive_rate_limits = 0
                 for cid in ids:
                     call = db.query(BrainCall).filter_by(call_id=cid).one()
                     call.sector = sector_module.sector_for_ticker(call.ticker)
                     # generated_by stays default 'news_event'
                 db.commit()
                 emitted_total += len(ids)
+                processed += 1
+            except BrainRateLimitedError as e:
+                consecutive_rate_limits += 1
+                logger.warning(
+                    "rate-limited on article %s (%d/%d before circuit-break)",
+                    article.article_id,
+                    consecutive_rate_limits,
+                    NEWS_POLL_RATE_LIMIT_BREAK,
+                )
+                if consecutive_rate_limits >= NEWS_POLL_RATE_LIMIT_BREAK:
+                    early_exit = "rate_limit_circuit_break"
+                    break
+                # Otherwise keep trying; the next article may have already
+                # been tokenized or the bucket may have refilled.
             except Exception as e:
+                consecutive_rate_limits = 0
                 logger.exception(f"article {article.article_id} failed: {e}")
                 # Continue with next article.
         run.status = "success"
-        run.summary = f"{len(articles)} articles, {emitted_total} calls emitted"
+        summary = f"{len(articles)} articles, {processed} processed, {emitted_total} calls emitted"
+        if early_exit:
+            summary += f"; early_exit={early_exit}"
+        run.summary = summary
     except Exception as e:
         run.status = "error"
         run.error = str(e)

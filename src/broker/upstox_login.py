@@ -90,10 +90,17 @@ def exchange_code_for_token(
                 file=sys.stderr,
             )
             return None
-        token = resp.json().get("data", {}).get("access_token")
+        body = resp.json()
+        # Upstox v2 has returned tokens both wrapped (`data.access_token`) and
+        # flat (`access_token` at top level) across versions. Try both.
+        token = (
+            (body.get("data") or {}).get("access_token")
+            or body.get("access_token")
+        )
         if not token:
             print(
                 f"[upstox_login] token exchange OK but no access_token in response: "
+                f"keys={list(body.keys()) if isinstance(body, dict) else type(body).__name__} "
                 f"{_safe_error_summary(resp)}",
                 file=sys.stderr,
             )

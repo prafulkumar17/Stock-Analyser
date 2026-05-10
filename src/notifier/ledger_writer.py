@@ -30,7 +30,7 @@ OPEN_HEADERS = [
     "current_price", "unrealized_pnl_inr", "unrealized_pnl_pct", "days_open",
 ]
 
-CLOSED_HEADERS = OPEN_HEADERS[:19] + [
+CLOSED_HEADERS = OPEN_HEADERS[:20] + [
     "closed_at", "exit_price", "exit_reason",
     "realized_pnl_inr", "realized_pnl_pct", "holding_days",
 ]

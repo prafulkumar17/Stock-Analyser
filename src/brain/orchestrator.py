@@ -23,6 +23,7 @@ from src.brain import (
     call_emitter, conflict_classifier, memory, per_asset_validator,
     reverse_trigger, ripple_expander, universe,
 )
+from src.brain.rate_limiter import BrainRateLimitedError
 from src.brain.schemas import (
     Article, Call, NewsSource, PerAssetSnapshot, RippleNode,
 )
@@ -136,6 +137,12 @@ def run_brain_for_article(article: Article, db: Session) -> list[str]:
     t0 = time.monotonic()
     try:
         graph = ripple_expander.expand_ripples(article)
+    except BrainRateLimitedError as e:
+        # Persistent LLM rate-limit — log and propagate so news_poll_job's
+        # circuit-breaker can trip instead of grinding through every article.
+        _log(db, run_id, article.article_id, "ripple_expand", "error", str(e))
+        db.commit()
+        raise
     except Exception as e:
         _log(db, run_id, article.article_id, "ripple_expand", "error", str(e))
         db.commit()
