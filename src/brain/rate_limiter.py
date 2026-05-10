@@ -1,11 +1,20 @@
 """
-Token-bucket rate limiter for brain LLM calls.
+Token-bucket rate limiter for LLM calls.
 
-Free Gemini Flash limits: 15 RPM / 1500 RPD / 1M TPM per project.
-We pace at 12 RPM to leave 3 RPM headroom.
+Provides the primitives (TokenBucket, RateLimitedLLM, BrainRateLimitedError);
+provider-specific buckets live in src/ai/llm_provider.py.
 """
 import time
 import threading
+
+
+class BrainRateLimitedError(RuntimeError):
+    """Raised when the LLM provider rate-limits us past our retry budget.
+
+    Distinct from plain RuntimeError so callers (notably news_poll_job) can
+    detect persistent rate-limiting and trip a circuit-breaker instead of
+    grinding through every article in series.
+    """
 
 
 class TokenBucket:
@@ -46,11 +55,6 @@ class TokenBucket:
             time.sleep(min(wait, 0.5))
 
 
-# Module-level shared buckets — one per LLM tier.
-flash_bucket = TokenBucket(rate_per_minute=12, capacity=12)        # main Gemini Flash
-flash_lite_bucket = TokenBucket(rate_per_minute=25, capacity=25)   # Flash-Lite (cheap calls)
-
-
 class RateLimitedLLM:
     """
     Wraps an LLM with a token bucket. Waits for a token before each call,
@@ -74,4 +78,6 @@ class RateLimitedLLM:
                     backoff *= 2
                     continue
                 raise
-        raise RuntimeError(f"LLM call failed after {self.max_retries} retries (likely rate-limited)")
+        raise BrainRateLimitedError(
+            f"LLM call failed after {self.max_retries} retries (likely rate-limited)"
+        )

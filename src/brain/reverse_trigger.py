@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 import src.ai.llm_provider as _llm_provider
 from src.brain.memory import find_open_thesis_opposite
-from src.brain.rate_limiter import RateLimitedLLM, flash_lite_bucket
 from src.brain.schemas import Article, RippleNode
 
 
@@ -48,7 +47,7 @@ def check_for_reverse(
     if open_opposite is None:
         return None
 
-    llm = RateLimitedLLM(_llm_provider.get_llm(), flash_lite_bucket)
+    llm = _llm_provider.get_llm()
 
     user_prompt = f"""ORIGINAL THESIS:
   Asset: {open_opposite.asset}

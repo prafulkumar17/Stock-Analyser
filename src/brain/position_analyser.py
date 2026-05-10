@@ -14,7 +14,6 @@ from datetime import datetime
 from langchain_core.messages import HumanMessage, SystemMessage
 
 import src.ai.llm_provider as _llm_provider
-from src.brain.rate_limiter import RateLimitedLLM, flash_bucket
 from src.brain.schemas import PerAssetSnapshot
 from src.brain.utils import strip_markdown_fences
 
@@ -64,7 +63,7 @@ def compare_thesis(
         ValueError: if the LLM response cannot be parsed or fails validation
     """
     user_msg = _build_prompt(bc_data, trade, snapshot)
-    llm = RateLimitedLLM(_llm_provider.get_llm(), flash_bucket)
+    llm = _llm_provider.get_llm()
     response = llm.invoke([
         SystemMessage(content=_SYSTEM_PROMPT),
         HumanMessage(content=user_msg),

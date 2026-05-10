@@ -1,69 +1,154 @@
 """
-LLM Provider — configures and provides LLM instances for agents.
-Primary: Google Gemini (gemini-2.5-flash-lite) | Fallback: Groq (DeepSeek)
-Note: gemini-2.5-flash free tier is only 20 RPD; the brain runs many calls per
-article so we default to flash-lite which has ~1500 RPD on free tier.
+LLM provider — routes calls through OpenRouter (primary) with Gemini fallback.
+
+Why OpenRouter primary: Gemini's free-tier 1500 RPD on flash-lite was tripping
+the brain's news-poll circuit-breaker under normal load. OpenRouter (DeepSeek
+V3 free) gives fresh headroom; Gemini stays as the safety net.
+
+Each provider has its own token-bucket rate limiter; on any exception from
+the primary, the call is retried against the fallback. If both fail, a
+BrainRateLimitedError is raised so the orchestrator/scheduler circuit-breakers
+trip exactly as before.
 """
+import logging
 import os
+from typing import Optional
+
 from dotenv import load_dotenv
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_community.chat_models import ChatOpenAI
+
+from src.brain.rate_limiter import (
+    BrainRateLimitedError, RateLimitedLLM, TokenBucket,
+)
+
 
 load_dotenv()
+logger = logging.getLogger(__name__)
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
+OPENROUTER_MODEL = os.getenv(
+    "OPENROUTER_MODEL", "deepseek/deepseek-chat-v3-0324:free"
+).strip()
+OPENROUTER_BASE_URL = os.getenv(
+    "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"
+).strip()
+
+OPENROUTER_RPM = int(os.getenv("OPENROUTER_RPM", "18"))
+GEMINI_RPM = int(os.getenv("GEMINI_RPM", "25"))
+
+
+# Per-provider buckets — independent so OpenRouter exhaustion doesn't gate
+# Gemini fallback calls and vice versa.
+_openrouter_bucket = TokenBucket(
+    rate_per_minute=OPENROUTER_RPM, capacity=OPENROUTER_RPM,
+)
+_gemini_bucket = TokenBucket(
+    rate_per_minute=GEMINI_RPM, capacity=GEMINI_RPM,
+)
+
+
+def _build_openrouter_llm(temperature: float):
+    if not OPENROUTER_API_KEY:
+        return None
+    return ChatOpenAI(
+        model=OPENROUTER_MODEL,
+        openai_api_key=OPENROUTER_API_KEY,
+        openai_api_base=OPENROUTER_BASE_URL,
+        temperature=temperature,
+    )
+
+
+def _build_gemini_llm(model: str, temperature: float):
+    if not GEMINI_API_KEY:
+        return None
+    return ChatGoogleGenerativeAI(
+        model=model,
+        google_api_key=GEMINI_API_KEY,
+        temperature=temperature,
+        convert_system_message_to_human=True,
+    )
+
+
+class RoutedLLM:
+    """
+    Tries primary, falls back to secondary on any exception.
+
+    Each provider call is gated by its own RateLimitedLLM (existing retry-on-429
+    + bucket logic). The only exception type that escapes RoutedLLM is
+    BrainRateLimitedError — preserving the contract that brain/orchestrator.py
+    and scheduler/jobs.py rely on for circuit-breaking.
+    """
+
+    def __init__(
+        self,
+        primary,
+        primary_bucket: TokenBucket,
+        fallback,
+        fallback_bucket: TokenBucket,
+        max_retries: int = 3,
+    ):
+        self._primary = (
+            RateLimitedLLM(primary, primary_bucket, max_retries=max_retries)
+            if primary is not None else None
+        )
+        self._fallback = (
+            RateLimitedLLM(fallback, fallback_bucket, max_retries=max_retries)
+            if fallback is not None else None
+        )
+
+    def invoke(self, messages):
+        primary_err: Optional[Exception] = None
+        if self._primary is not None:
+            try:
+                return self._primary.invoke(messages)
+            except Exception as e:
+                primary_err = e
+                logger.warning(
+                    "[llm_provider] primary (OpenRouter) failed (%s); "
+                    "falling back to Gemini", e,
+                )
+        if self._fallback is not None:
+            try:
+                return self._fallback.invoke(messages)
+            except Exception as e:
+                raise BrainRateLimitedError(
+                    f"Both LLM providers failed. "
+                    f"Primary: {primary_err}. Fallback: {e}"
+                ) from e
+        raise BrainRateLimitedError(
+            f"No LLM provider available. Primary error: {primary_err}"
+        )
 
 
 def get_llm(model: str = "gemini-2.5-flash-lite", temperature: float = 0.3):
     """
-    Returns the primary LLM instance (Gemini).
-    Falls back to Groq/DeepSeek if Gemini key is not available.
+    Returns a RoutedLLM that prefers OpenRouter and falls back to Gemini.
 
-    Args:
-        model: Model name to use
-        temperature: Sampling temperature
-
-    Returns:
-        LangChain ChatModel instance
+    The `model` parameter names the Gemini fallback model — OpenRouter's
+    model id comes from OPENROUTER_MODEL env var. This preserves the existing
+    call-site signature.
     """
-    if GEMINI_API_KEY:
-        return ChatGoogleGenerativeAI(
-            model=model,
-            google_api_key=GEMINI_API_KEY,
-            temperature=temperature,
-            convert_system_message_to_human=True,
+    primary = _build_openrouter_llm(temperature)
+    fallback = _build_gemini_llm(model, temperature)
+    if primary is None and fallback is None:
+        raise ValueError(
+            "No LLM API key configured. Set OPENROUTER_API_KEY and/or "
+            "GEMINI_API_KEY in .env"
         )
-
-    if GROQ_API_KEY:
-        # Fallback to Groq (DeepSeek or other models)
-        try:
-            from langchain_community.chat_models import ChatOpenAI
-
-            return ChatOpenAI(
-                model="deepseek-r1-distill-llama-70b",
-                openai_api_key=GROQ_API_KEY,
-                openai_api_base="https://api.groq.com/openai/v1",
-                temperature=temperature,
-            )
-        except ImportError:
-            pass
-
-    raise ValueError(
-        "No LLM API key configured. Set GEMINI_API_KEY or GROQ_API_KEY in .env"
+    return RoutedLLM(
+        primary=primary, primary_bucket=_openrouter_bucket,
+        fallback=fallback, fallback_bucket=_gemini_bucket,
     )
 
 
 def get_llm_for_reasoning(temperature: float = 0.2):
-    """
-    Returns an LLM configured for deeper reasoning tasks (lower temperature).
-    Used by the Decision Agent for investment recommendations.
-    """
+    """Lower-temperature LLM for the Decision Agent's investment recs."""
     return get_llm(temperature=temperature)
 
 
 def get_llm_for_summarization(temperature: float = 0.4):
-    """
-    Returns an LLM configured for summarization tasks (slightly higher temperature).
-    Used by the News Agent for sentiment analysis and headline summarization.
-    """
+    """Slightly-higher-temperature LLM for the News Agent's sentiment."""
     return get_llm(temperature=temperature)

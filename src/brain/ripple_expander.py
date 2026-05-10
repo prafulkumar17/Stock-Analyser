@@ -11,7 +11,6 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 
 import src.ai.llm_provider as _llm_provider
-from src.brain.rate_limiter import RateLimitedLLM, flash_bucket
 from src.brain.schemas import Article, RippleGraph, RippleNode
 from src.brain.utils import strip_markdown_fences
 
@@ -54,7 +53,7 @@ def expand_ripples(article: Article) -> RippleGraph:
     Run one LLM call to expand an article into a 3-tier ripple graph.
     Applies branching caps and conviction pruning in code after the LLM responds.
     """
-    llm = RateLimitedLLM(_llm_provider.get_llm(), flash_bucket)
+    llm = _llm_provider.get_llm()
 
     user_prompt = f"""ARTICLE:
 TITLE: {article.title}
