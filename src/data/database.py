@@ -288,6 +288,23 @@ class PaperTrade(Base):
     option_lots = Column(Integer, nullable=True)
     straddle_id = Column(String, nullable=True, index=True)
 
+    # Phase 4b-iv — option decision-support snapshot (Greeks/IV/OI/spot)
+    # captured at entry (frozen) and on each MTM tick (current_*).
+    entry_iv = Column(Float, nullable=True)
+    entry_delta = Column(Float, nullable=True)
+    entry_gamma = Column(Float, nullable=True)
+    entry_theta = Column(Float, nullable=True)
+    entry_vega = Column(Float, nullable=True)
+    entry_oi = Column(Float, nullable=True)
+    entry_volume = Column(Float, nullable=True)
+    entry_bid = Column(Float, nullable=True)
+    entry_ask = Column(Float, nullable=True)
+    entry_underlying_spot = Column(Float, nullable=True)
+    current_iv = Column(Float, nullable=True)
+    current_delta = Column(Float, nullable=True)
+    current_theta = Column(Float, nullable=True)
+    current_underlying_spot = Column(Float, nullable=True)
+
 
 class EmailLog(Base):
     """Per-email audit + dedup gate."""
@@ -361,9 +378,47 @@ class SandboxOrder(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+def _additive_sqlite_migration():
+    """
+    Bring an existing SQLite test.db forward without dropping data.
+
+    SQLAlchemy's create_all is idempotent for tables but does NOT add columns
+    to existing tables. Whenever we add a nullable column to a model we need
+    to ALTER TABLE ADD COLUMN here so the running paper_trades / brain_calls
+    history isn't lost. Each entry is (table, column, ddl_type).
+    """
+    additive = [
+        ("paper_trades", "entry_iv", "FLOAT"),
+        ("paper_trades", "entry_delta", "FLOAT"),
+        ("paper_trades", "entry_gamma", "FLOAT"),
+        ("paper_trades", "entry_theta", "FLOAT"),
+        ("paper_trades", "entry_vega", "FLOAT"),
+        ("paper_trades", "entry_oi", "FLOAT"),
+        ("paper_trades", "entry_volume", "FLOAT"),
+        ("paper_trades", "entry_bid", "FLOAT"),
+        ("paper_trades", "entry_ask", "FLOAT"),
+        ("paper_trades", "entry_underlying_spot", "FLOAT"),
+        ("paper_trades", "current_iv", "FLOAT"),
+        ("paper_trades", "current_delta", "FLOAT"),
+        ("paper_trades", "current_theta", "FLOAT"),
+        ("paper_trades", "current_underlying_spot", "FLOAT"),
+    ]
+    with engine.begin() as conn:
+        for table, col, ddl in additive:
+            from sqlalchemy import text
+            existing = conn.exec_driver_sql(
+                f"PRAGMA table_info({table})"
+            ).fetchall()
+            cols = {row[1] for row in existing}
+            if col not in cols:
+                conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+
+
 def init_db():
     """Initialize the database schema."""
     Base.metadata.create_all(bind=engine)
+    if DATABASE_URL.startswith("sqlite"):
+        _additive_sqlite_migration()
     print(f"Database initialized: {DATABASE_URL}")
 
 

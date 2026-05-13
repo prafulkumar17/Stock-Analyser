@@ -7,6 +7,17 @@ import pytest
 
 from src.data.database import BrainCall, PaperTrade, EmailLog
 from src.notifier.jobs import mark_to_market_job, instant_emit_job
+from src.options.chain_fetcher import OptionSnapshot
+
+
+def _snap(premium):
+    if premium is None:
+        return None
+    return OptionSnapshot(
+        premium=premium, underlying_spot=None,
+        iv=None, delta=None, gamma=None, theta=None, vega=None,
+        oi=None, volume=None, bid=None, ask=None,
+    )
 
 
 def _seed_call_and_option_trade(db):
@@ -59,8 +70,8 @@ def test_mtm_uses_chain_fetcher_for_option(in_memory_db, monkeypatch, tmp_path):
     )
     # Option chain fetcher should be called
     monkeypatch.setattr(
-        "src.notifier.jobs.get_option_premium",
-        lambda u, s, e, t: 130.0,
+        "src.notifier.jobs.get_option_snapshot",
+        lambda u, s, e, t: _snap(130.0),
     )
 
     mark_to_market_job()

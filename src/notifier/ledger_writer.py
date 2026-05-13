@@ -60,6 +60,14 @@ OPTION_HEADERS = [
     "lot_size", "lots", "notional_inr",
     "status", "days_to_expiry", "days_held",
     "pnl_pct", "pnl_inr", "exit_premium", "exit_reason",
+    # Decision-support snapshot (entry vs current).
+    "entry_underlying_spot", "current_underlying_spot",
+    "entry_iv", "current_iv",
+    "entry_delta", "current_delta",
+    "entry_theta", "current_theta",
+    "entry_gamma", "entry_vega",
+    "entry_oi", "entry_volume",
+    "entry_bid", "entry_ask",
 ]
 
 GREEN_FILL = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
@@ -364,6 +372,14 @@ def _write_options_sheet(wb: Workbook, db: Session) -> None:
             pnl_inr,
             t.exit_price,
             t.exit_reason,
+            # Decision-support snapshot
+            t.entry_underlying_spot, t.current_underlying_spot,
+            t.entry_iv, t.current_iv,
+            t.entry_delta, t.current_delta,
+            t.entry_theta, t.current_theta,
+            t.entry_gamma, t.entry_vega,
+            t.entry_oi, t.entry_volume,
+            t.entry_bid, t.entry_ask,
         ]
         for col, v in enumerate(values, 1):
             ws.cell(row=i, column=col, value=v)

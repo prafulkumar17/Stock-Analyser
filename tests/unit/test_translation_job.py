@@ -6,7 +6,18 @@ from uuid import uuid4
 import pytest
 
 from src.data.database import BrainCall, PaperTrade, SchedulerJobRun
+from src.options.chain_fetcher import OptionSnapshot
 from src.options.translation_job import option_translation_job
+
+
+def _snap(premium):
+    if premium is None:
+        return None
+    return OptionSnapshot(
+        premium=premium, underlying_spot=None,
+        iv=None, delta=None, gamma=None, theta=None, vega=None,
+        oi=None, volume=None, bid=None, ask=None,
+    )
 
 
 def _seed_eq_call(db, *, call_id, sector="IT", direction="BUY",
@@ -39,8 +50,8 @@ def test_translation_emits_option_for_high_conviction_equity(
                         lambda u: 23042.50)
     monkeypatch.setattr("src.options.translation_job.pick_expiry",
                         lambda u, h, today: date(2026, 5, 8))
-    monkeypatch.setattr("src.options.translation_job.get_option_premium",
-                        lambda u, s, e, t: 145.30)
+    monkeypatch.setattr("src.options.translation_job.get_option_snapshot",
+                        lambda u, s, e, t: _snap(145.30))
 
     option_translation_job()
 
@@ -101,8 +112,8 @@ def test_translation_banking_maps_to_banknifty(in_memory_db, monkeypatch):
                         lambda u: 49567.0)
     monkeypatch.setattr("src.options.translation_job.pick_expiry",
                         lambda u, h, today: date(2026, 5, 8))
-    monkeypatch.setattr("src.options.translation_job.get_option_premium",
-                        lambda u, s, e, t: 520.0)
+    monkeypatch.setattr("src.options.translation_job.get_option_snapshot",
+                        lambda u, s, e, t: _snap(520.0))
 
     option_translation_job()
 
@@ -119,8 +130,8 @@ def test_translation_sell_signal_emits_pe(in_memory_db, monkeypatch):
                         lambda u: 23000.0)
     monkeypatch.setattr("src.options.translation_job.pick_expiry",
                         lambda u, h, today: date(2026, 5, 8))
-    monkeypatch.setattr("src.options.translation_job.get_option_premium",
-                        lambda u, s, e, t: 102.50)
+    monkeypatch.setattr("src.options.translation_job.get_option_snapshot",
+                        lambda u, s, e, t: _snap(102.50))
 
     option_translation_job()
 
@@ -143,8 +154,8 @@ def test_translation_cooldown_skips_duplicate_contracts(
                         lambda u: 23000.0)
     monkeypatch.setattr("src.options.translation_job.pick_expiry",
                         lambda u, h, today: date(2026, 5, 8))
-    monkeypatch.setattr("src.options.translation_job.get_option_premium",
-                        lambda u, s, e, t: 145.30)
+    monkeypatch.setattr("src.options.translation_job.get_option_snapshot",
+                        lambda u, s, e, t: _snap(145.30))
 
     option_translation_job()
 
@@ -175,8 +186,8 @@ def test_translation_skips_when_premium_unavailable(
                         lambda u: 23000.0)
     monkeypatch.setattr("src.options.translation_job.pick_expiry",
                         lambda u, h, today: date(2026, 5, 8))
-    monkeypatch.setattr("src.options.translation_job.get_option_premium",
-                        lambda u, s, e, t: None)  # no quote
+    monkeypatch.setattr("src.options.translation_job.get_option_snapshot",
+                        lambda u, s, e, t: _snap(None))  # no quote
 
     option_translation_job()
 
@@ -212,8 +223,8 @@ def test_translation_only_processes_calls_since_last_success(in_memory_db, monke
                         lambda u: 23000.0)
     monkeypatch.setattr("src.options.translation_job.pick_expiry",
                         lambda u, h, today: date(2026, 5, 8))
-    monkeypatch.setattr("src.options.translation_job.get_option_premium",
-                        lambda u, s, e, t: 145.30)
+    monkeypatch.setattr("src.options.translation_job.get_option_snapshot",
+                        lambda u, s, e, t: _snap(145.30))
 
     option_translation_job()
 
@@ -263,8 +274,8 @@ def test_translation_skips_when_option_cap_exceeded(in_memory_db, monkeypatch):
                         lambda u: 24500.0)
     monkeypatch.setattr("src.options.translation_job.pick_expiry",
                         lambda u, h, t: date(2026, 4, 30))
-    monkeypatch.setattr("src.options.translation_job.get_option_premium",
-                        lambda u, s, e, t: 50.0)  # premium × 50 lot = ₹2500 notional
+    monkeypatch.setattr("src.options.translation_job.get_option_snapshot",
+                        lambda u, s, e, t: _snap(50.0))  # premium × 50 lot = ₹2500 notional
 
     translation_job.option_translation_job()
 

@@ -15,7 +15,7 @@ from src.data.database import (
     BrainCall, PaperTrade, SessionLocal, SchedulerJobRun,
 )
 from src.options.chain_fetcher import (
-    get_underlying_spot, get_option_premium,
+    get_underlying_spot, get_option_premium, get_option_snapshot,
 )
 from src.options.strike_picker import (
     pick_atm_strike, underlying_for_sector, pick_expiry,
@@ -121,10 +121,11 @@ def option_translation_job():
                     skipped_cooldown += 1
                     continue
 
-                premium = get_option_premium(underlying, strike, expiry, option_type)
-                if premium is None or premium <= 0:
+                snapshot = get_option_snapshot(underlying, strike, expiry, option_type)
+                if snapshot is None or snapshot.premium <= 0:
                     skipped_no_quote += 1
                     continue
+                premium = snapshot.premium
 
                 lot_size = _lot_size_for(underlying)
                 # Allocation guard — option notional = premium * lot_size * lots(=1)
@@ -178,7 +179,8 @@ def option_translation_job():
                     # atomically commit BOTH the BrainCall add and the PaperTrade insert.
                     trade = open_option_trade(
                         db, option_call,
-                        premium=premium, lot_size=lot_size, lots=1, straddle_id=None,
+                        premium=premium, lot_size=lot_size, lots=1,
+                        straddle_id=None, snapshot=snapshot,
                     )
                     paper_broker.mirror_open(trade)
                     emitted += 1

@@ -20,7 +20,8 @@ from src.data.database import (
     BrainCall, PaperTrade, SessionLocal, SchedulerJobRun,
 )
 from src.options.chain_fetcher import (
-    get_underlying_spot, get_option_premium,
+    get_underlying_spot, get_option_premium, get_option_snapshot,
+    OptionSnapshot,
 )
 from src.options.strike_picker import pick_atm_strike, pick_expiry
 from src.options.ledger_helpers import open_option_trade
@@ -123,10 +124,11 @@ def commodity_option_emit_job():
                     skipped_cooldown += 1
                     continue
 
-                premium = get_option_premium(underlying, strike, expiry, option_type)
-                if premium is None or premium <= 0:
+                snapshot = get_option_snapshot(underlying, strike, expiry, option_type)
+                if snapshot is None or snapshot.premium <= 0:
                     skipped_no_quote += 1
                     continue
+                premium = snapshot.premium
 
                 # Allocation guard — option notional = premium * lot_size * lots(=1)
                 if not can_open(db, asset_class="option",
@@ -177,7 +179,8 @@ def commodity_option_emit_job():
                 try:
                     trade = open_option_trade(
                         db, option_call,
-                        premium=premium, lot_size=lot_size, lots=1, straddle_id=None,
+                        premium=premium, lot_size=lot_size, lots=1,
+                        straddle_id=None, snapshot=snapshot,
                     )
                     paper_broker.mirror_open(trade)
                     emitted += 1
@@ -233,7 +236,8 @@ def _monthly_expiry(underlying: str, today: date) -> Optional[date]:
 
 
 def _emit_proactive_leg(db, *, source_ticker, underlying, strike, expiry,
-                        option_type, premium, lot_size, straddle_id) -> None:
+                        option_type, premium, lot_size, straddle_id,
+                        snapshot: OptionSnapshot = None) -> None:
     """Create BrainCall + PaperTrade for one leg of a commodity straddle (atomic)."""
     synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
                     f"{expiry.isoformat()}")
@@ -268,7 +272,8 @@ def _emit_proactive_leg(db, *, source_ticker, underlying, strike, expiry,
     db.add(bc)
     try:
         open_option_trade(db, bc, premium=premium, lot_size=lot_size,
-                          lots=1, straddle_id=straddle_id)
+                          lots=1, straddle_id=straddle_id,
+                          snapshot=snapshot)
     except Exception:
         db.rollback()
         raise
@@ -302,9 +307,10 @@ def commodity_proactive_job():
                 for option_type in ("CE", "PE"):
                     if _has_open_option(db, underlying, strike, expiry, option_type):
                         continue
-                    premium = get_option_premium(underlying, strike, expiry, option_type)
-                    if premium is None or premium <= 0:
+                    snap = get_option_snapshot(underlying, strike, expiry, option_type)
+                    if snap is None or snap.premium <= 0:
                         continue
+                    premium = snap.premium
                     # Allocation guard — per-leg notional = premium * lot_size * lots(=1)
                     if not can_open(db, asset_class="option",
                                     notional=premium * lot_size):
@@ -317,6 +323,7 @@ def commodity_proactive_job():
                         db, source_ticker=source_ticker, underlying=underlying,
                         strike=strike, expiry=expiry, option_type=option_type,
                         premium=premium, lot_size=lot_size, straddle_id=straddle_id,
+                        snapshot=snap,
                     )
                     legs_emitted += 1
                 summaries.append(

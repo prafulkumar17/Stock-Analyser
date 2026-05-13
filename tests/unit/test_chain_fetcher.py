@@ -7,6 +7,7 @@ import respx
 
 from src.options.chain_fetcher import (
     get_underlying_spot, get_available_expiries, get_option_premium,
+    get_option_snapshot, OptionSnapshot,
     _SPOT_CACHE, _EXPIRY_CACHE, _CHAIN_CACHE,
 )
 
@@ -270,6 +271,93 @@ def test_get_underlying_spot_mcx_crudeoilm():
         )
         spot = get_underlying_spot("MCX_CRUDEOILM")
     assert spot == 6543.0
+
+
+# --- get_option_snapshot (Greeks/IV/OI capture) ---
+
+def _full_chain_response(expiry, strike, ce_ltp, pe_ltp, *,
+                         underlying_spot=24500.0, ce_iv=18.0, ce_delta=0.50,
+                         ce_oi=1_000_000.0, ce_bid=49.5, ce_ask=50.5):
+    """Chain response shaped like real Upstox payload — incl. Greeks."""
+    return {
+        "status": "success",
+        "data": [{
+            "expiry": expiry, "strike_price": strike,
+            "underlying_spot_price": underlying_spot,
+            "call_options": {
+                "instrument_key": "NSE_FO|XX",
+                "market_data": {"ltp": ce_ltp, "oi": ce_oi, "volume": 50000,
+                                "bid_price": ce_bid, "ask_price": ce_ask},
+                "option_greeks": {"iv": ce_iv, "delta": ce_delta,
+                                  "gamma": 0.0006, "theta": -15.7, "vega": 10.6},
+            },
+            "put_options": {
+                "instrument_key": "NSE_FO|YY",
+                "market_data": {"ltp": pe_ltp},
+                "option_greeks": {"delta": -0.50},
+            },
+        }],
+    }
+
+
+def test_get_option_snapshot_returns_full_payload():
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/option/chain").mock(return_value=httpx.Response(
+            200, json=_full_chain_response("2026-04-30", 24500.0, 50.0, 60.0),
+        ))
+        snap = get_option_snapshot("NIFTY", 24500.0, date(2026, 4, 30), "CE")
+    assert isinstance(snap, OptionSnapshot)
+    assert snap.premium == 50.0
+    assert snap.iv == 18.0
+    assert snap.delta == 0.50
+    assert snap.theta == -15.7
+    assert snap.vega == 10.6
+    assert snap.gamma == 0.0006
+    assert snap.oi == 1_000_000.0
+    assert snap.bid == 49.5
+    assert snap.ask == 50.5
+    assert snap.underlying_spot == 24500.0
+
+
+def test_get_option_snapshot_returns_none_for_missing_strike():
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/option/chain").mock(return_value=httpx.Response(
+            200, json=_full_chain_response("2026-04-30", 24500.0, 50.0, 60.0),
+        ))
+        snap = get_option_snapshot("NIFTY", 25000.0, date(2026, 4, 30), "CE")
+    assert snap is None
+
+
+def test_get_option_snapshot_handles_missing_greeks():
+    """Illiquid strikes can come back without an option_greeks block — must
+    return a snapshot with premium populated and Greek fields = None, not crash."""
+    fixture = {
+        "status": "success",
+        "data": [{
+            "expiry": "2026-04-30", "strike_price": 24500.0,
+            "underlying_spot_price": 24500.0,
+            "call_options": {"market_data": {"ltp": 50.0}},  # no greeks block
+            "put_options":  {"market_data": {"ltp": 60.0}},
+        }],
+    }
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/option/chain").mock(
+            return_value=httpx.Response(200, json=fixture),
+        )
+        snap = get_option_snapshot("NIFTY", 24500.0, date(2026, 4, 30), "CE")
+    assert snap is not None
+    assert snap.premium == 50.0
+    assert snap.iv is None
+    assert snap.delta is None
+
+
+def test_get_option_premium_wrapper_preserves_back_compat():
+    """get_option_premium remains a thin wrapper around get_option_snapshot."""
+    with respx.mock(base_url="https://api.upstox.com") as mock:
+        mock.get("/v2/option/chain").mock(return_value=httpx.Response(
+            200, json=_full_chain_response("2026-04-30", 24500.0, 77.0, 88.0),
+        ))
+        assert get_option_premium("NIFTY", 24500.0, date(2026, 4, 30), "CE") == 77.0
 
 
 def test_unknown_mcx_commodity_returns_none():

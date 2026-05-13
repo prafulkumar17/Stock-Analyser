@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from src.broker import paper_broker
 from src.data.database import BrainCall, PaperTrade
+from src.options.chain_fetcher import OptionSnapshot
 
 
 OPTION_STOP_RATIO = 0.5      # Exit when premium drops to 50% of entry
@@ -29,10 +30,15 @@ def open_option_trade(
     lot_size: int,
     lots: int = 1,
     straddle_id: Optional[str] = None,
+    snapshot: Optional[OptionSnapshot] = None,
 ) -> PaperTrade:
     """
     Create a paper-trade for an option position. Idempotent on call_id.
     Quantity = lot_size × lots; notional = premium × quantity.
+
+    `snapshot` captures Greeks/IV/OI/spot at entry. Optional so legacy tests
+    that don't have access to a live chain still work; production callers
+    should always pass one so post-hoc decision audits have the full context.
     """
     existing = db.query(PaperTrade).filter_by(call_id=call.call_id).first()
     if existing is not None:
@@ -79,6 +85,22 @@ def open_option_trade(
         option_lots=lots,
         straddle_id=straddle_id,
     )
+    if snapshot is not None:
+        trade.entry_iv = snapshot.iv
+        trade.entry_delta = snapshot.delta
+        trade.entry_gamma = snapshot.gamma
+        trade.entry_theta = snapshot.theta
+        trade.entry_vega = snapshot.vega
+        trade.entry_oi = snapshot.oi
+        trade.entry_volume = snapshot.volume
+        trade.entry_bid = snapshot.bid
+        trade.entry_ask = snapshot.ask
+        trade.entry_underlying_spot = snapshot.underlying_spot
+        # Seed current_* with entry values so first ledger render has signal
+        trade.current_iv = snapshot.iv
+        trade.current_delta = snapshot.delta
+        trade.current_theta = snapshot.theta
+        trade.current_underlying_spot = snapshot.underlying_spot
     db.add(trade)
     db.commit()
     return trade

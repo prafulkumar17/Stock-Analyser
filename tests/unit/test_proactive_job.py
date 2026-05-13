@@ -6,7 +6,18 @@ from uuid import uuid4
 import pytest
 
 from src.data.database import BrainCall, PaperTrade, SchedulerJobRun
+from src.options.chain_fetcher import OptionSnapshot
 from src.options.proactive_job import option_proactive_job
+
+
+def _snap(premium):
+    if premium is None:
+        return None
+    return OptionSnapshot(
+        premium=premium, underlying_spot=None,
+        iv=None, delta=None, gamma=None, theta=None, vega=None,
+        oi=None, volume=None, bid=None, ask=None,
+    )
 
 
 def test_proactive_emits_4_legs_for_2_underlyings(in_memory_db, monkeypatch):
@@ -16,15 +27,15 @@ def test_proactive_emits_4_legs_for_2_underlyings(in_memory_db, monkeypatch):
     def fake_spot(u):
         return {"NIFTY": 23000.0, "BANKNIFTY": 49500.0}[u]
 
-    def fake_premium(u, s, e, t):
-        return {"CE": 200.0, "PE": 150.0}[t]
+    def fake_snapshot(u, s, e, t):
+        return _snap({"CE": 200.0, "PE": 150.0}[t])
 
     monkeypatch.setattr("src.options.proactive_job.SessionLocal",
                         lambda: in_memory_db)
     monkeypatch.setattr("src.options.proactive_job.get_underlying_spot",
                         fake_spot)
-    monkeypatch.setattr("src.options.proactive_job.get_option_premium",
-                        fake_premium)
+    monkeypatch.setattr("src.options.proactive_job.get_option_snapshot",
+                        fake_snapshot)
     monkeypatch.setattr("src.options.proactive_job._monthly_expiry",
                         lambda u, today: expiry)
 
@@ -85,8 +96,8 @@ def test_proactive_skips_legs_already_open(in_memory_db, monkeypatch):
                         lambda: in_memory_db)
     monkeypatch.setattr("src.options.proactive_job.get_underlying_spot",
                         lambda u: {"NIFTY": 23000.0, "BANKNIFTY": 49500.0}[u])
-    monkeypatch.setattr("src.options.proactive_job.get_option_premium",
-                        lambda u, s, e, t: 150.0)
+    monkeypatch.setattr("src.options.proactive_job.get_option_snapshot",
+                        lambda u, s, e, t: _snap(150.0))
     monkeypatch.setattr("src.options.proactive_job._monthly_expiry",
                         lambda u, today: expiry)
 
@@ -105,8 +116,8 @@ def test_proactive_records_run_summary(in_memory_db, monkeypatch):
                         lambda: in_memory_db)
     monkeypatch.setattr("src.options.proactive_job.get_underlying_spot",
                         lambda u: 23000.0)
-    monkeypatch.setattr("src.options.proactive_job.get_option_premium",
-                        lambda u, s, e, t: 100.0)
+    monkeypatch.setattr("src.options.proactive_job.get_option_snapshot",
+                        lambda u, s, e, t: _snap(100.0))
     monkeypatch.setattr("src.options.proactive_job._monthly_expiry",
                         lambda u, today: date.today() + timedelta(days=20))
 
@@ -127,8 +138,8 @@ def test_proactive_skips_underlying_when_no_spot(in_memory_db, monkeypatch):
         "src.options.proactive_job.get_underlying_spot",
         lambda u: 23000.0 if u == "NIFTY" else None,
     )
-    monkeypatch.setattr("src.options.proactive_job.get_option_premium",
-                        lambda u, s, e, t: 100.0)
+    monkeypatch.setattr("src.options.proactive_job.get_option_snapshot",
+                        lambda u, s, e, t: _snap(100.0))
     monkeypatch.setattr("src.options.proactive_job._monthly_expiry",
                         lambda u, today: date.today() + timedelta(days=20))
 
@@ -164,8 +175,8 @@ def test_proactive_skips_when_option_cap_exceeded(in_memory_db, monkeypatch):
                         lambda u: 24500.0 if u == "NIFTY" else 52000.0)
     monkeypatch.setattr("src.options.proactive_job._monthly_expiry",
                         lambda u, today: date(2026, 5, 28))
-    monkeypatch.setattr("src.options.proactive_job.get_option_premium",
-                        lambda u, s, e, t: 50.0)
+    monkeypatch.setattr("src.options.proactive_job.get_option_snapshot",
+                        lambda u, s, e, t: _snap(50.0))
 
     proactive_job.option_proactive_job()
 
@@ -207,8 +218,8 @@ def test_proactive_half_straddle_when_only_first_leg_fits(in_memory_db, monkeypa
                         lambda u: 24500.0 if u == "NIFTY" else None)
     monkeypatch.setattr("src.options.proactive_job._monthly_expiry",
                         lambda u, today: date(2026, 4, 30))
-    monkeypatch.setattr("src.options.proactive_job.get_option_premium",
-                        lambda u, s, e, t: 50.0)
+    monkeypatch.setattr("src.options.proactive_job.get_option_snapshot",
+                        lambda u, s, e, t: _snap(50.0))
 
     proactive_job.option_proactive_job()
 

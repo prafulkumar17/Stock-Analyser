@@ -16,6 +16,7 @@ from src.data.database import (
 )
 from src.options.chain_fetcher import (
     get_underlying_spot, get_option_premium, get_available_expiries,
+    get_option_snapshot, OptionSnapshot,
 )
 from src.options.strike_picker import pick_atm_strike
 from src.options.ledger_helpers import open_option_trade
@@ -64,7 +65,7 @@ def _lot_size_for(underlying: str) -> int:
 
 
 def _emit_leg(db, *, underlying, strike, expiry, option_type, premium,
-              straddle_id) -> None:
+              straddle_id, snapshot: OptionSnapshot = None) -> None:
     """Create BrainCall + PaperTrade for one leg of a straddle (atomic)."""
     synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
                     f"{expiry.isoformat()}")
@@ -101,7 +102,8 @@ def _emit_leg(db, *, underlying, strike, expiry, option_type, premium,
         # open_option_trade calls db.commit() internally, which atomically
         # commits BOTH the BrainCall add and the PaperTrade insert.
         trade = open_option_trade(db, bc, premium=premium, lot_size=lot_size,
-                                  lots=1, straddle_id=straddle_id)
+                                  lots=1, straddle_id=straddle_id,
+                                  snapshot=snapshot)
         paper_broker.mirror_open(trade)
     except Exception:
         db.rollback()
@@ -133,9 +135,10 @@ def option_proactive_job():
                 for option_type in ("CE", "PE"):
                     if _has_open_option(db, underlying, strike, expiry, option_type):
                         continue
-                    premium = get_option_premium(underlying, strike, expiry, option_type)
-                    if premium is None or premium <= 0:
+                    snap = get_option_snapshot(underlying, strike, expiry, option_type)
+                    if snap is None or snap.premium <= 0:
                         continue
+                    premium = snap.premium
                     # Allocation guard — per-leg notional = premium * lot_size * lots(=1)
                     lot_size = _lot_size_for(underlying)
                     if not can_open(db, asset_class="option",
@@ -147,7 +150,8 @@ def option_proactive_job():
                         continue
                     _emit_leg(db, underlying=underlying, strike=strike,
                               expiry=expiry, option_type=option_type,
-                              premium=premium, straddle_id=straddle_id)
+                              premium=premium, straddle_id=straddle_id,
+                              snapshot=snap)
                     legs_emitted += 1
                 summaries.append(
                     f"{underlying}: {legs_emitted} legs at {strike} ({expiry.isoformat()})"

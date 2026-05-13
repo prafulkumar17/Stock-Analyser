@@ -21,7 +21,7 @@ from src.notifier.ledger import PaperTradeLedger, TRADE_SIZE_INR
 from src.notifier.ledger_writer import write_ledger_workbook
 from src.mf.nav_fetcher import get_nav
 from src.notifier.price_fetcher import get_close_price
-from src.options.chain_fetcher import get_option_premium
+from src.options.chain_fetcher import get_option_premium, get_option_snapshot
 from src.options.ledger_helpers import evaluate_exit_option
 
 
@@ -232,13 +232,15 @@ def mark_to_market_job():
 
         for trade in open_trades:
             try:
+                option_snap = None
                 if trade.asset_class == "option":
-                    price = get_option_premium(
+                    option_snap = get_option_snapshot(
                         trade.option_underlying,
                         trade.option_strike,
                         trade.option_expiry,
                         trade.option_type,
                     )
+                    price = option_snap.premium if option_snap is not None else None
                 elif trade.asset_class == "mf":
                     price = get_nav(trade.mf_scheme_code)
                 else:
@@ -248,6 +250,12 @@ def mark_to_market_job():
                     skipped += 1
                     continue
                 if trade.asset_class == "option":
+                    if option_snap is not None:
+                        # Refresh current-tick Greeks/IV/spot for decision audits.
+                        trade.current_iv = option_snap.iv
+                        trade.current_delta = option_snap.delta
+                        trade.current_theta = option_snap.theta
+                        trade.current_underlying_spot = option_snap.underlying_spot
                     triggered = evaluate_exit_option(db, trade, current_premium=price)
                 else:
                     triggered = ledger.evaluate_exit(trade, current_price=price)
