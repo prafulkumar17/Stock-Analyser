@@ -25,9 +25,32 @@ from src.data.database import UniverseNomination, ValidationFailure
 
 _DATA_DIR = Path(__file__).parent / "universe_data"
 NIFTY_TICKERS: set[str] = set(json.loads((_DATA_DIR / "nifty500.json").read_text())["tickers"])
-MCX_SYMBOLS: set[str] = {
-    c["symbol"] for c in json.loads((_DATA_DIR / "mcx_commodities.json").read_text())["commodities"]
-}
+_MCX_DATA = json.loads((_DATA_DIR / "mcx_commodities.json").read_text())["commodities"]
+MCX_SYMBOLS: set[str] = {c["symbol"] for c in _MCX_DATA}
+
+
+def _build_mcx_alias_map() -> dict[str, str]:
+    """
+    Map MCX-tail tokens (uppercase, no spaces) to canonical MCX_* symbols.
+    The brain's LLM frequently emits non-canonical shorthand like 'MCX_CRUDE'
+    or 'MCX_WTI'; we accept any token equal to (a) the canonical tail or
+    (b) any alias listed in mcx_commodities.json.
+    """
+    out: dict[str, str] = {}
+    for c in _MCX_DATA:
+        canonical = c["symbol"]              # e.g. "MCX_CRUDEOIL"
+        out[canonical[4:]] = canonical       # canonical tail self-map: "CRUDEOIL" -> "MCX_CRUDEOIL"
+        for alias in c.get("aliases", []):
+            tok = alias.upper().replace(" ", "")
+            # Strip "MCX" prefix in aliases like "MCX gold" so we map by bare commodity.
+            if tok.startswith("MCX"):
+                tok = tok[3:]
+            if tok:
+                out[tok] = canonical
+    return out
+
+
+_MCX_ALIAS_MAP: dict[str, str] = _build_mcx_alias_map()
 
 NOMINATION_TTL_DAYS = 30
 MIN_VOLUME_INR = 1_00_00_000  # ₹1 Cr average daily turnover
@@ -38,6 +61,17 @@ MCX_PATTERN = re.compile(r"^MCX_[A-Z_]+$")
 
 def is_in_core_universe(asset_hint: str) -> bool:
     return asset_hint in NIFTY_TICKERS or asset_hint in MCX_SYMBOLS
+
+
+def normalize_mcx(asset_hint: str) -> str:
+    """
+    Resolve an MCX-shaped asset hint to its canonical symbol via the alias map.
+    Non-MCX hints and unknown MCX tokens pass through unchanged.
+    """
+    if not asset_hint.startswith("MCX_"):
+        return asset_hint
+    tail = asset_hint[4:].upper().replace(" ", "")
+    return _MCX_ALIAS_MAP.get(tail, asset_hint)
 
 
 def _looks_like_ticker(asset_hint: str) -> bool:
@@ -97,6 +131,14 @@ def validate_assets(nodes: list[RippleNode], db: Session) -> list[RippleNode]:
     out: list[RippleNode] = []
     for node in nodes:
         hint = node.asset_hint.strip()
+
+        # MCX alias normalization — collapse 'MCX_CRUDE' / 'MCX_WTI' etc. onto the
+        # canonical 'MCX_CRUDEOIL' so the rest of the pipeline (price fetch,
+        # commodity_emit, ledger) sees only canonical symbols.
+        normalized = normalize_mcx(hint)
+        if normalized != hint:
+            node.asset_hint = normalized
+            hint = normalized
 
         # Path 1: direct universe match
         if is_in_core_universe(hint):

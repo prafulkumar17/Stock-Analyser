@@ -6,21 +6,47 @@ import pytest
 
 from src.brain.schemas import RippleNode
 from src.brain.universe import (
-    is_in_core_universe, validate_assets, _yfinance_volume_check,
+    NIFTY_TICKERS, is_in_core_universe, normalize_mcx, validate_assets,
+    _yfinance_volume_check,
 )
 from src.data.database import UniverseNomination
 
 
 def test_is_in_core_universe_recognises_nifty_and_mcx():
     assert is_in_core_universe("RELIANCE.NS")
-    assert is_in_core_universe("MCX_CRUDE")
+    assert is_in_core_universe("MCX_CRUDEOIL")
     assert not is_in_core_universe("RANDOM.NS")
+    # MCX_CRUDE is the LLM's non-canonical shorthand — must NOT be in the
+    # core universe (Upstox has no such asset_symbol). normalize_mcx() is
+    # the only thing that should turn it into MCX_CRUDEOIL.
+    assert not is_in_core_universe("MCX_CRUDE")
+
+
+def test_hpcl_shorthand_not_in_nifty_universe():
+    """Regression: 'HPCL.NS' is not an NSE-listed ticker; HINDPETRO.NS is."""
+    assert "HINDPETRO.NS" in NIFTY_TICKERS
+    assert "HPCL.NS" not in NIFTY_TICKERS
+
+
+def test_normalize_mcx_maps_aliases_to_canonical():
+    assert normalize_mcx("MCX_CRUDE") == "MCX_CRUDEOIL"        # alias 'crude'
+    assert normalize_mcx("MCX_WTI") == "MCX_CRUDEOIL"          # alias 'WTI'
+    assert normalize_mcx("MCX_BRENT") == "MCX_CRUDEOIL"        # alias 'Brent'
+    assert normalize_mcx("MCX_NG") == "MCX_NATURALGAS"         # alias 'NG'
+    # Canonical names pass through.
+    assert normalize_mcx("MCX_GOLD") == "MCX_GOLD"
+    assert normalize_mcx("MCX_CRUDEOIL") == "MCX_CRUDEOIL"
+    # Non-MCX hints pass through.
+    assert normalize_mcx("RELIANCE.NS") == "RELIANCE.NS"
+    # Unknown MCX token passes through (will be dropped by validate_assets).
+    assert normalize_mcx("MCX_NONSENSE") == "MCX_NONSENSE"
 
 
 def test_validate_assets_filters_to_universe(in_memory_db):
     nodes = [
         RippleNode(asset_hint="RELIANCE.NS", direction="BUY",
                    conviction=0.7, reasoning="x", tier=1),
+        # LLM emits non-canonical 'MCX_CRUDE'; validator must normalize it.
         RippleNode(asset_hint="MCX_CRUDE", direction="BUY",
                    conviction=0.7, reasoning="x", tier=1),
         RippleNode(asset_hint="FAKE.NS", direction="BUY",
@@ -31,7 +57,8 @@ def test_validate_assets_filters_to_universe(in_memory_db):
         out = validate_assets(nodes, db=in_memory_db)
     tickers = [n.asset_hint for n in out]
     assert "RELIANCE.NS" in tickers
-    assert "MCX_CRUDE" in tickers
+    assert "MCX_CRUDEOIL" in tickers   # normalized from MCX_CRUDE
+    assert "MCX_CRUDE" not in tickers
     assert "FAKE.NS" not in tickers
 
 

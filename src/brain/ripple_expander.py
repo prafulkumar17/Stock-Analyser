@@ -29,7 +29,7 @@ Given a news article, produce a 3-tier "ripple graph" of asset effects:
 - tier_3: for each high-conviction tier_2 node, up to 1 TERTIARY asset.
 
 For each node provide:
-  asset_hint: NSE/BSE ticker (e.g. "IGL.NS", "RELIANCE.NS"), MCX symbol (e.g. "MCX_CRUDE", "MCX_GOLD"),
+  asset_hint: NSE/BSE ticker (e.g. "IGL.NS", "RELIANCE.NS"), MCX symbol (e.g. "MCX_CRUDEOIL", "MCX_GOLD"),
               or a natural phrase if you don't know the exact ticker (e.g. "PNG distributors").
   direction: "BUY" (price expected up) or "SELL" (price expected down).
   conviction: 0.0 to 1.0 (your confidence the effect will materialize).
