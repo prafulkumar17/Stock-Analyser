@@ -20,6 +20,15 @@ Weighting guidelines:
 - Technical: 35%
 - News sentiment: 25%
 
+CRITICAL — STOP_LOSS and TARGET must be oriented by direction:
+- For BUY: TARGET must be ABOVE current price (your profit-take level),
+           STOP_LOSS must be BELOW current price (where the long thesis breaks).
+- For SELL (short): TARGET must be BELOW current price (your profit-take, since
+           shorts profit when price drops), STOP_LOSS must be ABOVE current
+           price (where the short thesis breaks).
+Emitting these backwards (e.g. SELL with TARGET above current) causes the
+trade to auto-close at a loss on entry — do not do this under any condition.
+
 Return your response in this exact format:
 DECISION: [BUY/HOLD/SELL]
 CONFIDENCE: [percentage 0-100]
@@ -63,7 +72,17 @@ def run_decision_analysis(
 
     rule_confidence = min(100, max(0, round(final_score * 10)))
 
-    # Step 3: Compute entry/SL/target from technical data
+    # Step 3: Run LLM first so we know the final direction before computing levels.
+    # (The rule-based fallback below must be oriented by the FINAL decision, not
+    # the score-based one — otherwise SELL trades get long-style levels and
+    # auto-close at a loss on entry.)
+    llm_result = _llm_decide(
+        ticker, fundamental_result, technical_result,
+        trend_result, news_result, final_score, rule_decision,
+    )
+    final_decision = llm_result.get("decision") or rule_decision
+
+    # Step 4: Compute entry/SL/target from technical data, oriented by direction.
     support = technical_result.get("support")
     resistance = technical_result.get("resistance")
     price = current_price or technical_result.get("current_price")
@@ -75,17 +94,17 @@ def run_decision_analysis(
     if price and support and resistance:
         atr = technical_result.get("atr", 0) or 0
         entry_price = f"{round(price * 0.99, 2)} - {round(price * 1.01, 2)}"
-        stop_loss = round(support - atr, 2) if atr else round(support * 0.97, 2)
-        target_price = round(resistance * 1.05, 2)
-
-    # Step 4: LLM-powered reasoning
-    llm_result = _llm_decide(
-        ticker, fundamental_result, technical_result,
-        trend_result, news_result, final_score, rule_decision
-    )
+        if final_decision == "SELL":
+            # Short: stop is upside risk (resistance area), target is downside profit (support area).
+            stop_loss = round(resistance + atr, 2) if atr else round(resistance * 1.03, 2)
+            target_price = round(support * 0.95, 2)
+        else:
+            # BUY / HOLD: long-style — stop below at support, target above at resistance.
+            stop_loss = round(support - atr, 2) if atr else round(support * 0.97, 2)
+            target_price = round(resistance * 1.05, 2)
 
     return {
-        "decision": llm_result.get("decision", rule_decision),
+        "decision": final_decision,
         "confidence": llm_result.get("confidence", rule_confidence),
         "entry_price": llm_result.get("entry", entry_price),
         "stop_loss": llm_result.get("stop_loss", stop_loss),

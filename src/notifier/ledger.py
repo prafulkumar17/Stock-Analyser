@@ -27,6 +27,34 @@ TRADE_SIZE_INR = float(os.getenv("LEDGER_TRADE_SIZE_INR", "10000"))
 STARTING_CAPITAL_INR = float(os.getenv("LEDGER_STARTING_CAPITAL_INR", "1000000"))
 
 
+def _orient_levels_by_direction(
+    direction: str, entry: float,
+    stop_loss: Optional[float], target_price: Optional[float],
+) -> tuple[Optional[float], Optional[float]]:
+    """
+    Defensive: brain frequently emits absolute technical levels (resistance,
+    support) without flipping them by trade direction. For a SELL signal the
+    brain often labels the *resistance* level as ``target_price`` (above entry)
+    and the *support* level as ``stop_loss`` (below entry) — which is exactly
+    backwards for a short, and causes ``evaluate_exit`` to mechanically
+    "target-close" every short at a loss.
+
+    Rule:
+      BUY  expects stop_loss <= entry <= target_price
+      SELL expects target_price <= entry <= stop_loss
+    If both levels are present AND clearly inverted, swap them. Other
+    arrangements (one missing, both on the same side of entry, etc.) are
+    left alone — those are ambiguous and the brain may have intended them.
+    """
+    if stop_loss is None or target_price is None or entry is None:
+        return stop_loss, target_price
+    if direction == "BUY" and target_price < entry < stop_loss:
+        return target_price, stop_loss   # swapped
+    if direction == "SELL" and stop_loss < entry < target_price:
+        return target_price, stop_loss   # swapped
+    return stop_loss, target_price
+
+
 class PaperTradeLedger:
     """Open/close/mark pseudo-trades against a SQLAlchemy session."""
 
@@ -48,6 +76,9 @@ class PaperTradeLedger:
         quantity = TRADE_SIZE_INR / current_price if current_price > 0 else 0.0
         expires_at = (datetime.utcnow()
                       + timedelta(days=call.time_horizon_days or 5))
+        stop_loss, target_price = _orient_levels_by_direction(
+            call.direction, current_price, call.stop_loss, call.target_price,
+        )
         trade = PaperTrade(
             trade_id=uuid4().hex,
             call_id=call.call_id,
@@ -60,8 +91,8 @@ class PaperTradeLedger:
             notional_inr=TRADE_SIZE_INR,
             entry_price=current_price,
             quantity=quantity,
-            stop_loss=call.stop_loss,
-            target_price=call.target_price,
+            stop_loss=stop_loss,
+            target_price=target_price,
             time_horizon_days=call.time_horizon_days,
             expires_at=expires_at,
             opened_at=datetime.utcnow(),
