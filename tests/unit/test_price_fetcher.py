@@ -35,8 +35,8 @@ def test_get_close_price_returns_today_close(monkeypatch):
     assert price == 478.50
 
 
-def test_get_close_price_caches_within_same_day(monkeypatch):
-    """Second call on same day should NOT hit yfinance again."""
+def test_get_close_price_caches_within_ttl_window(monkeypatch):
+    """Back-to-back calls within the TTL share one fetch."""
     _stub_no_upstox(monkeypatch)
     fake_ticker = MagicMock()
     fake_ticker.history.return_value = _fake_history(478.50)
@@ -45,6 +45,31 @@ def test_get_close_price_caches_within_same_day(monkeypatch):
         get_close_price("IGL.NS")
         get_close_price("IGL.NS")
     assert mock_yf.call_count == 1
+
+
+def test_get_close_price_refetches_after_ttl_expiry(monkeypatch):
+    """After the TTL elapses, the cache must refetch — prevents stale prices
+    being reused all day (the bug that caused INFY.NS to enter at the same
+    morning LTP across 9 hours of intraday signal fires)."""
+    _stub_no_upstox(monkeypatch)
+    fake_ticker = MagicMock()
+    fake_ticker.history.return_value = _fake_history(100.0)
+
+    # Drive monotonic-style clock forward past the TTL between calls.
+    clock = [1_000_000.0]
+    monkeypatch.setattr("src.notifier.price_fetcher.time.time",
+                        lambda: clock[0])
+    monkeypatch.setattr("src.notifier.price_fetcher._CACHE_TTL_SEC", 30.0)
+
+    with patch("src.notifier.price_fetcher.yf.Ticker",
+               return_value=fake_ticker) as mock_yf:
+        get_close_price("IGL.NS")
+        clock[0] += 5            # within TTL: cache hit
+        get_close_price("IGL.NS")
+        clock[0] += 60           # past TTL: refetch
+        get_close_price("IGL.NS")
+
+    assert mock_yf.call_count == 2
 
 
 def test_get_close_price_returns_none_on_empty(monkeypatch):

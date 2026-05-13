@@ -102,17 +102,37 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         instant_emit_job, mark_to_market_job, daily_digest_job,
     )
 
+    # Market-hours gate: instant_emit opens paper trades and sends actionable
+    # emails. After 15:30 IST these would land at stale (close-of-day) prices
+    # and can't be executed until 09:15 next session — meaning every after-hours
+    # open silently absorbs the overnight gap. Constrain to NSE market hours.
+    # news_poll keeps running 24/7 so brain_calls still accumulate from
+    # after-hours news; they're picked up by the next instant_emit tick after open.
     sched.add_job(
         instant_emit_job,
-        IntervalTrigger(minutes=5),
+        CronTrigger(
+            day_of_week="mon-fri",
+            hour="9-15",
+            minute="*/5",
+            timezone=IST,
+        ),
         id="instant_emit",
         coalesce=True,
         max_instances=1,
         replace_existing=True,
     )
+    # Mark-to-market every 5 min during NSE session (Mon-Fri 09:15-15:30 IST)
+    # so stop-loss and target-price triggers are evaluated intraday, not only
+    # at end-of-day. Cron fires at minute */5 across hours 9-15; the job itself
+    # is cheap when no open positions match the current market state.
     sched.add_job(
         mark_to_market_job,
-        CronTrigger(hour=15, minute=35, timezone=IST),
+        CronTrigger(
+            day_of_week="mon-fri",
+            hour="9-15",
+            minute="*/5",
+            timezone=IST,
+        ),
         id="mark_to_market",
         coalesce=True,
         max_instances=1,
@@ -145,7 +165,12 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
 
     sched.add_job(
         option_translation_job,
-        IntervalTrigger(minutes=5),
+        CronTrigger(
+            day_of_week="mon-fri",
+            hour="9-15",
+            minute="*/5",
+            timezone=IST,
+        ),
         id="option_translation",
         coalesce=True,
         max_instances=1,
@@ -171,7 +196,12 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
 
     sched.add_job(
         commodity_option_emit_job,
-        IntervalTrigger(minutes=5),
+        CronTrigger(
+            day_of_week="mon-fri",
+            hour="9-15",
+            minute="*/5",
+            timezone=IST,
+        ),
         id="commodity_emit",
         coalesce=True,
         max_instances=1,

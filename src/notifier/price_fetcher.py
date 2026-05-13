@@ -1,5 +1,5 @@
 """
-Spot-price fetcher with per-day in-memory cache.
+Spot-price fetcher with short-TTL in-memory cache.
 
 Lookup order: Upstox first (real-time LTP), yfinance fallback. Upstox is
 preferred because (a) yfinance has no MCX listings — every MCX_* call would
@@ -7,12 +7,15 @@ otherwise drop, and (b) yfinance has been throttling Indian equities. yfinance
 remains as the fallback for tickers we can't resolve in Upstox's instrument
 dump (off-list NSE/BSE names, indices like ^NSEI, etc.).
 
-The cache is keyed by (ticker, today_date): the first call on a day fetches
-fresh, subsequent same-day calls return the cached value. Indirect-import the
-upstox + resolver modules so tests can monkeypatch each layer independently.
+The cache is keyed by ticker and stores (price, fetched_at_unix). Reads
+within _CACHE_TTL_SEC return cached; older reads refetch. The TTL is short
+(30s) on purpose: a bot opening trades or evaluating stops needs prices that
+reflect actual intraday movement, not the morning LTP. Within a single
+scheduler tick (multiple tickers fetched in <1s) the cache still amortizes,
+but two ticks 5 min apart will see real price movement.
 """
 import re
-from datetime import date
+import time
 from typing import Optional
 
 import yfinance as yf
@@ -21,7 +24,8 @@ from src.broker.instruments import equity_instrument_key, mcx_instrument_key
 from src.broker.upstox_client import get_spot as upstox_get_spot
 
 
-_CACHE: dict[tuple[str, date], Optional[float]] = {}
+_CACHE_TTL_SEC = 30.0
+_CACHE: dict[str, tuple[Optional[float], float]] = {}
 
 # Bare equity-style ticker = ALL CAPS letters/digits/&, no dot/dash/underscore/caret.
 # Examples: INFY, RELIANCE, M&M. NOT: INFY.NS (has dot), MCX_CRUDE (underscore),
@@ -60,17 +64,19 @@ def _resolve_upstox_key(ticker: str) -> Optional[str]:
 
 def get_close_price(ticker: str) -> Optional[float]:
     """
-    Return today's spot price for ticker, or None on missing data / errors.
+    Return the latest spot price for ticker, or None on missing data / errors.
 
     Tries Upstox LTP first; falls back to yfinance when the ticker isn't in
     Upstox's instrument map (off-list equities, indices, options) or when the
-    Upstox spot endpoint returns None. Cached per (normalized_ticker, today).
+    Upstox spot endpoint returns None. Cached for _CACHE_TTL_SEC (default 30s)
+    per normalized ticker so that bursts of lookups within a single scheduler
+    tick are amortized while still tracking intraday price movement.
     """
     normalized = _normalize_ticker(ticker)
-    today = date.today()
-    cache_key = (normalized, today)
-    if cache_key in _CACHE:
-        return _CACHE[cache_key]
+    now = time.time()
+    cached = _CACHE.get(normalized)
+    if cached is not None and (now - cached[1]) < _CACHE_TTL_SEC:
+        return cached[0]
 
     price: Optional[float] = None
 
@@ -89,5 +95,5 @@ def get_close_price(ticker: str) -> Optional[float]:
         except Exception as e:
             print(f"[price_fetcher] {normalized} fetch failed: {e}")
 
-    _CACHE[cache_key] = price
+    _CACHE[normalized] = (price, now)
     return price
