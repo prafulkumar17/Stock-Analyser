@@ -10,6 +10,9 @@ if sys.stdout and hasattr(sys.stdout, 'encoding') and sys.stdout.encoding.lower(
     sys.stdout = codecs.getwriter('utf-8')(sys.stdout.buffer, 'xmlcharrefreplace')
     sys.stderr = codecs.getwriter('utf-8')(sys.stderr.buffer, 'xmlcharrefreplace')
 
+from src.logging_config import configure_logging
+configure_logging()
+
 from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware

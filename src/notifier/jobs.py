@@ -159,7 +159,7 @@ def instant_emit_job():
                         ledger.close_for_reverse(opp, current_price=price)
 
                 # Allocation guard — equity sized at TRADE_SIZE_INR fixed
-                if not can_open(db, asset_class="equity", notional=TRADE_SIZE_INR):
+                if not can_open(db, asset_class=call.asset_class or "equity", notional=TRADE_SIZE_INR):
                     skipped_cap += 1
                     logger.info(
                         "[instant_emit] equity cap exceeded; skipping call %s",

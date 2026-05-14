@@ -14,12 +14,11 @@ import signal
 import time
 
 from src.data.database import init_db
+from src.logging_config import configure_logging
 from src.scheduler.scheduler import start, stop
 
-
+configure_logging()
 logger = logging.getLogger(__name__)
-logging.basicConfig(level=logging.INFO,
-                    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 
 
 def main():
