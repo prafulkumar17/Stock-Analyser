@@ -306,6 +306,25 @@ class PaperTrade(Base):
     current_underlying_spot = Column(Float, nullable=True)
 
 
+class TokenUsageLog(Base):
+    """One row per LLM API call — token counts + cost for the day-end report."""
+    __tablename__ = "token_usage_log"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True, nullable=False)
+    agent_name = Column(String, nullable=False)
+    call_purpose = Column(String, nullable=False)
+    ticker = Column(String, nullable=True)
+    asset_class = Column(String, nullable=True)
+    signal_timestamp = Column(DateTime, nullable=True)
+    provider = Column(String, nullable=False)
+    model = Column(String, nullable=False)
+    prompt_tokens = Column(Integer, nullable=False)
+    completion_tokens = Column(Integer, nullable=False)
+    total_tokens = Column(Integer, nullable=False)
+    cost_usd = Column(Float, nullable=False)
+
+
 class EmailLog(Base):
     """Per-email audit + dedup gate."""
     __tablename__ = "email_log"
