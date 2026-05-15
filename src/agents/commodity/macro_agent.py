@@ -8,6 +8,7 @@ import logging
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from src.ai.llm_provider import get_llm
+from src.ai.llm_call_context import LLMCallContext, set_llm_context, get_pipeline_timestamp
 from src.services.news_service import get_company_news
 
 
@@ -100,6 +101,13 @@ Provide a 2-3 sentence summary of the macro backdrop."""
             SystemMessage(content=MACRO_SYSTEM_PROMPT),
             HumanMessage(content=prompt),
         ]
+        set_llm_context(LLMCallContext(
+            agent_name="macro_agent",
+            call_purpose="commodity macro sentiment",
+            ticker="",
+            asset_class="MCX",
+            signal_timestamp=get_pipeline_timestamp(),
+        ))
         return llm.invoke(msgs).content.strip()
     except Exception as e:
         logger.warning("[MCX:%s] macro LLM narrative unavailable: %s", symbol, e)

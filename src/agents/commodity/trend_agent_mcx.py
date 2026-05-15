@@ -9,6 +9,7 @@ import pandas as pd
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from src.ai.llm_provider import get_llm
+from src.ai.llm_call_context import LLMCallContext, set_llm_context, get_pipeline_timestamp
 from src.analysis.trend_analysis import compute_trend_analysis
 
 
@@ -57,6 +58,13 @@ def _llm_summary(symbol: str, metrics: dict) -> str:
             SystemMessage(content=_PROMPT),
             HumanMessage(content=f"Trend metrics for {symbol}:\n{text}\n\nProvide a 2-3 sentence summary."),
         ]
+        set_llm_context(LLMCallContext(
+            agent_name="trend_agent_mcx",
+            call_purpose="MCX trend analysis",
+            ticker=symbol,
+            asset_class="MCX",
+            signal_timestamp=get_pipeline_timestamp(),
+        ))
         return llm.invoke(msgs).content.strip()
     except Exception as e:
         logger.warning("[MCX:%s] trend LLM unavailable: %s", symbol, e)

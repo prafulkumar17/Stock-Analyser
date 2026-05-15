@@ -8,6 +8,7 @@ import pandas as pd
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from src.ai.llm_provider import get_llm
+from src.ai.llm_call_context import LLMCallContext, set_llm_context, get_pipeline_timestamp
 from src.analysis.technical_indicators import compute_technical_indicators
 from src.services.mcx_data_service import get_continuous_mcx_history
 
@@ -121,6 +122,13 @@ Provide a 2-3 sentence summary."""
             SystemMessage(content=TECHNICAL_SYSTEM_PROMPT),
             HumanMessage(content=prompt),
         ]
+        set_llm_context(LLMCallContext(
+            agent_name="technical_agent_mcx",
+            call_purpose="MCX technical analysis",
+            ticker=symbol,
+            asset_class="MCX",
+            signal_timestamp=get_pipeline_timestamp(),
+        ))
         return llm.invoke(msgs).content.strip()
     except Exception as e:
         logger.warning("[MCX:%s] technical LLM unavailable: %s", symbol, e)

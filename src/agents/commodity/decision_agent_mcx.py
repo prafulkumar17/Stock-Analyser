@@ -12,6 +12,7 @@ import math
 from langchain_core.messages import HumanMessage, SystemMessage
 
 import src.ai.llm_provider as _llm_provider
+from src.ai.llm_call_context import LLMCallContext, set_llm_context, get_pipeline_timestamp
 
 
 logger = logging.getLogger(__name__)
@@ -148,6 +149,13 @@ Weighted score: {final}/10 (rule decision: {rule_decision})
 Provide your final recommendation."""
         msgs = [SystemMessage(content=DECISION_SYSTEM_PROMPT),
                 HumanMessage(content=prompt)]
+        set_llm_context(LLMCallContext(
+            agent_name="decision_agent_mcx",
+            call_purpose="MCX BUY/HOLD/SELL decision",
+            ticker=symbol,
+            asset_class="MCX",
+            signal_timestamp=get_pipeline_timestamp(),
+        ))
         return _parse(llm.invoke(msgs).content)
     except Exception as e:
         logger.warning("[MCX:%s] decision LLM unavailable: %s", symbol, e)

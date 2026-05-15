@@ -8,6 +8,7 @@ import logging
 from langchain_core.messages import HumanMessage, SystemMessage
 
 import src.ai.llm_provider as _llm_provider
+from src.ai.llm_call_context import LLMCallContext, set_llm_context, get_pipeline_timestamp
 from src.services.news_service import get_company_news
 
 
@@ -105,6 +106,13 @@ def _llm_analyze(symbol: str, articles: list) -> dict:
             SystemMessage(content=NEWS_SYSTEM_PROMPT),
             HumanMessage(content=f"Recent news for {symbol}:\n{body}\n\nAnalyze."),
         ]
+        set_llm_context(LLMCallContext(
+            agent_name="news_agent_mcx",
+            call_purpose="MCX news sentiment",
+            ticker="",
+            asset_class="MCX",
+            signal_timestamp=get_pipeline_timestamp(),
+        ))
         return _parse(llm.invoke(msgs).content)
     except Exception as e:
         logger.warning("[MCX:%s] news LLM unavailable: %s", symbol, e)

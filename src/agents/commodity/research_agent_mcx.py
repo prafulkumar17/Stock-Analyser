@@ -9,6 +9,7 @@ from typing import Optional
 from langchain_core.messages import HumanMessage, SystemMessage
 
 import src.ai.llm_provider as llm_provider
+from src.ai.llm_call_context import LLMCallContext, set_llm_context, get_pipeline_timestamp
 from src.agents.research_agent import run_commodity_research
 
 
@@ -77,6 +78,13 @@ Recent Moneycontrol headlines:
 
 Produce the brief."""
         msgs = [SystemMessage(content=_SYSTEM), HumanMessage(content=prompt)]
+        set_llm_context(LLMCallContext(
+            agent_name="research_agent_mcx",
+            call_purpose="MCX research synthesis",
+            ticker=symbol,
+            asset_class="MCX",
+            signal_timestamp=get_pipeline_timestamp(),
+        ))
         return _parse(llm.invoke(msgs).content)
     except Exception as e:
         logger.warning("[MCX:%s] research LLM unavailable: %s", symbol, e)
