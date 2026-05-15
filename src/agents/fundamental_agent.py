@@ -4,6 +4,7 @@ Uses LangChain + Gemini for LLM-powered reasoning.
 """
 from src.services.fundamentals_service import get_company_fundamentals
 from src.ai.llm_provider import get_llm
+from src.ai.llm_call_context import LLMCallContext, get_pipeline_timestamp, set_llm_context
 from langchain_core.messages import HumanMessage, SystemMessage
 
 
@@ -128,6 +129,13 @@ Provide a 2-3 sentence summary of the company's financial health."""
             SystemMessage(content=FUNDAMENTAL_SYSTEM_PROMPT),
             HumanMessage(content=prompt),
         ]
+        set_llm_context(LLMCallContext(
+            agent_name="fundamental_agent",
+            call_purpose="fundamental summary",
+            ticker=ticker,
+            asset_class="NSE",
+            signal_timestamp=get_pipeline_timestamp(),
+        ))
         response = llm.invoke(messages)
         return response.content.strip()
     except Exception as e:

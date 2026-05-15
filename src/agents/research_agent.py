@@ -10,6 +10,7 @@ from src.services.moneycontrol_service import (
     search_mc_news,
 )
 from src.ai.llm_provider import get_llm
+from src.ai.llm_call_context import LLMCallContext, get_pipeline_timestamp, set_llm_context
 from langchain_core.messages import HumanMessage, SystemMessage
 
 
@@ -188,6 +189,13 @@ Based on this information, produce your research brief."""
             SystemMessage(content=RESEARCH_SYSTEM_PROMPT),
             HumanMessage(content=prompt),
         ]
+        set_llm_context(LLMCallContext(
+            agent_name="research_agent",
+            call_purpose="research synthesis",
+            ticker=ticker,
+            asset_class="NSE",
+            signal_timestamp=get_pipeline_timestamp(),
+        ))
         response = llm.invoke(messages)
         return _parse_research_response(response.content)
 

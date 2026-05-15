@@ -5,6 +5,7 @@ Evaluates 5-year CAGR, volatility, drawdowns, and trend strength.
 from src.services.market_data_service import get_historical_prices
 from src.analysis.trend_analysis import compute_trend_analysis
 from src.ai.llm_provider import get_llm
+from src.ai.llm_call_context import LLMCallContext, get_pipeline_timestamp, set_llm_context
 from langchain_core.messages import HumanMessage, SystemMessage
 
 
@@ -64,6 +65,13 @@ and what it suggests for investors."""
             SystemMessage(content=TREND_SYSTEM_PROMPT),
             HumanMessage(content=prompt),
         ]
+        set_llm_context(LLMCallContext(
+            agent_name="trend_agent",
+            call_purpose="trend summary",
+            ticker=ticker,
+            asset_class="NSE",
+            signal_timestamp=get_pipeline_timestamp(),
+        ))
         response = llm.invoke(messages)
         return response.content.strip()
     except Exception as e:

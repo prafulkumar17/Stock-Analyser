@@ -4,6 +4,7 @@ Replaces keyword-based mock with LLM-powered sentiment analysis.
 """
 from src.services.news_service import get_company_news
 from src.ai.llm_provider import get_llm_for_summarization
+from src.ai.llm_call_context import LLMCallContext, get_pipeline_timestamp, set_llm_context
 from langchain_core.messages import HumanMessage, SystemMessage
 
 
@@ -128,6 +129,13 @@ Determine the overall sentiment, score, key catalysts, and provide a summary."""
             SystemMessage(content=NEWS_SYSTEM_PROMPT),
             HumanMessage(content=prompt),
         ]
+        set_llm_context(LLMCallContext(
+            agent_name="news_agent",
+            call_purpose="news sentiment",
+            ticker=ticker,
+            asset_class="NSE",
+            signal_timestamp=get_pipeline_timestamp(),
+        ))
         response = llm.invoke(messages)
         return _parse_llm_response(response.content)
 

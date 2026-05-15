@@ -5,6 +5,7 @@ Uses pandas-ta indicators + LLM reasoning.
 from src.services.market_data_service import get_historical_prices
 from src.analysis.technical_indicators import compute_technical_indicators
 from src.ai.llm_provider import get_llm
+from src.ai.llm_call_context import LLMCallContext, get_pipeline_timestamp, set_llm_context
 from langchain_core.messages import HumanMessage, SystemMessage
 
 
@@ -128,6 +129,13 @@ Provide a 2-3 sentence technical analysis summary."""
             SystemMessage(content=TECHNICAL_SYSTEM_PROMPT),
             HumanMessage(content=prompt),
         ]
+        set_llm_context(LLMCallContext(
+            agent_name="technical_agent",
+            call_purpose="technical summary",
+            ticker=ticker,
+            asset_class="NSE",
+            signal_timestamp=get_pipeline_timestamp(),
+        ))
         response = llm.invoke(messages)
         return response.content.strip()
     except Exception as e:

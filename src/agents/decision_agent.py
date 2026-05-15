@@ -3,6 +3,7 @@ Decision Agent — combines all analysis outputs into a final investment recomme
 Produces: BUY/HOLD/SELL decision, confidence, entry, stop-loss, target, reasoning.
 """
 from src.ai.llm_provider import get_llm_for_reasoning
+from src.ai.llm_call_context import LLMCallContext, get_pipeline_timestamp, set_llm_context
 from langchain_core.messages import HumanMessage, SystemMessage
 
 
@@ -170,6 +171,13 @@ Provide your final recommendation."""
             SystemMessage(content=DECISION_SYSTEM_PROMPT),
             HumanMessage(content=prompt),
         ]
+        set_llm_context(LLMCallContext(
+            agent_name="decision_agent",
+            call_purpose="stock decision",
+            ticker=ticker,
+            asset_class="NSE",
+            signal_timestamp=get_pipeline_timestamp(),
+        ))
         response = llm.invoke(messages)
         return _parse_decision_response(response.content)
 
