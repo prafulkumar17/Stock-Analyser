@@ -11,8 +11,10 @@ from datetime import date, datetime
 
 from src.data.database import (
     BrainCall, EmailLog, PaperTrade, SessionLocal, SchedulerJobRun,
+    TokenUsageLog,
 )
-from src.notifier.email_sender import send_html_email
+from src.notifier.email_sender import send_html_email, send_email_with_attachment
+from src.notifier.token_usage_report_writer import write_token_usage_report
 from src.notifier.email_templates import (
     render_instant_call_email, render_daily_digest_email,
 )
@@ -414,6 +416,114 @@ def daily_digest_job():
         run.status = "error"
         run.error = str(e)
         logger.exception("daily_digest fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()
+
+
+TOKEN_REPORT_PATH = os.getenv("TOKEN_REPORT_PATH", "./token_usage_report.xlsx")
+
+
+def token_usage_report_job():
+    """
+    Day-end token usage report:
+      1. Query TokenUsageLog for today's rows (UTC)
+      2. If zero rows, skip
+      3. Write 5-sheet Excel report to TOKEN_REPORT_PATH
+      4. Send as email attachment (dedup via EmailLog)
+      5. Write SchedulerJobRun row
+    """
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="token_usage_report")
+    db.add(run); db.commit()
+
+    try:
+        utc_today = datetime.utcnow().date()
+        start_of_day = datetime.combine(utc_today, datetime.min.time())
+        end_of_day = datetime.combine(utc_today, datetime.max.time())
+
+        rows = (db.query(TokenUsageLog)
+                  .filter(TokenUsageLog.created_at >= start_of_day,
+                          TokenUsageLog.created_at <= end_of_day)
+                  .order_by(TokenUsageLog.created_at)
+                  .all())
+
+        if not rows:
+            run.status = "success"
+            run.summary = "no token usage rows today; skipped"
+            return
+
+        # Dedup: skip if already sent today
+        today_str = utc_today.isoformat()
+        existing = (db.query(EmailLog)
+                      .filter_by(email_type="token_usage_report",
+                                 digest_date=today_str,
+                                 status="sent")
+                      .first())
+        if existing:
+            run.status = "success"
+            run.summary = "already sent today; skipped"
+            return
+
+        try:
+            write_token_usage_report(rows, TOKEN_REPORT_PATH)
+        except PermissionError:
+            logger.warning("token report file locked at %s; skipping write", TOKEN_REPORT_PATH)
+            run.status = "error"
+            run.error = f"PermissionError writing {TOKEN_REPORT_PATH}"
+            return
+
+        report_date = utc_today.strftime("%Y-%m-%d")
+        attachment_name = f"token_usage_{report_date}.xlsx"
+        subject = f"[Token Usage] Daily LLM API Cost Report — {report_date}"
+        total_tokens = sum(r.total_tokens for r in rows)
+        total_cost = sum(r.cost_usd for r in rows)
+        html_body = (
+            f"<p>LLM token usage report for {report_date}.</p>"
+            f"<p><b>Total calls:</b> {len(rows)}<br>"
+            f"<b>Total tokens:</b> {total_tokens:,}<br>"
+            f"<b>Estimated cost:</b> ${total_cost:.6f}</p>"
+            f"<p>See attached Excel for full breakdown.</p>"
+        )
+        text_body = (
+            f"LLM token usage report for {report_date}.\n"
+            f"Total calls: {len(rows)}\n"
+            f"Total tokens: {total_tokens:,}\n"
+            f"Estimated cost: ${total_cost:.6f}\n"
+            f"See attached Excel for full breakdown."
+        )
+
+        try:
+            send_email_with_attachment(subject, html_body, text_body,
+                                       TOKEN_REPORT_PATH, attachment_name)
+            db.add(EmailLog(
+                email_type="token_usage_report",
+                recipient=os.getenv("EMAIL_RECIPIENT", ""),
+                subject=subject,
+                digest_date=today_str,
+                status="sent",
+            ))
+            db.commit()
+        except Exception as e:
+            logger.exception("token_usage_report email failed")
+            db.add(EmailLog(
+                email_type="token_usage_report",
+                recipient=os.getenv("EMAIL_RECIPIENT", ""),
+                subject=subject,
+                digest_date=today_str,
+                status="error", error=str(e),
+            ))
+            db.commit()
+            raise
+
+        run.status = "success"
+        run.summary = (f"{len(rows)} calls, {total_tokens:,} tokens, "
+                       f"${total_cost:.6f} cost")
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("token_usage_report fatal error")
     finally:
         run.finished_at = datetime.utcnow()
         db.commit()
