@@ -21,12 +21,13 @@ def _extract_usage(response) -> dict | None:
     Returns None if no usage data is available (provider did not include it).
     """
     meta = getattr(response, "usage_metadata", None)
-    if meta and isinstance(meta, dict) and meta.get("input_tokens"):
-        return {
-            "input_tokens": int(meta.get("input_tokens") or 0),
-            "output_tokens": int(meta.get("output_tokens") or 0),
-            "total_tokens": int(meta.get("total_tokens") or 0),
-        }
+    if meta and isinstance(meta, dict) and "input_tokens" in meta:
+        inp = int(meta.get("input_tokens") or 0)
+        out = int(meta.get("output_tokens") or 0)
+        total = int(meta.get("total_tokens") or 0) or (inp + out)
+        if inp > 0 or out > 0:
+            return {"input_tokens": inp, "output_tokens": out, "total_tokens": total}
+
     rm = getattr(response, "response_metadata", None) or {}
     tu = rm.get("token_usage") or rm.get("usage")
     if tu and isinstance(tu, dict):
