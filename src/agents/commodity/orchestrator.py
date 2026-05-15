@@ -7,9 +7,11 @@ A top-level 'commodity_metadata' key adds macro_score, lot_size, lot_unit, tick_
 instrument_key_active for the brain to surface in PerAssetSnapshot JSON.
 """
 import logging
+from datetime import datetime
 from typing import Optional, TypedDict
 
 from langgraph.graph import StateGraph, END
+from src.ai.llm_call_context import set_pipeline_timestamp
 
 from src.agents.commodity.decision_agent_mcx import run_mcx_decision_analysis
 from src.agents.commodity.macro_agent import run_macro_analysis
@@ -167,6 +169,7 @@ _GRAPH = None
 
 def run_commodity_analysis(symbol: str) -> dict:
     """Public entry: returns a serializable StockReport-shaped dict."""
+    set_pipeline_timestamp(datetime.utcnow())
     global _GRAPH
     if _GRAPH is None:
         _GRAPH = build_commodity_graph()

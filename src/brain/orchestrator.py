@@ -28,6 +28,7 @@ from src.brain.schemas import (
     Article, Call, NewsSource, PerAssetSnapshot, RippleNode,
 )
 from src.data.database import BrainRunLog, ProcessedArticle
+from src.ai.llm_call_context import set_pipeline_timestamp
 
 
 def _market_state() -> str:
@@ -132,6 +133,8 @@ def run_brain_for_article(article: Article, db: Session) -> list[str]:
     # Step 0: dedup gate
     if db.query(ProcessedArticle).filter_by(article_id=article.article_id).first():
         return []
+
+    set_pipeline_timestamp(datetime.utcnow())
 
     # Step 1: ripple expand
     t0 = time.monotonic()

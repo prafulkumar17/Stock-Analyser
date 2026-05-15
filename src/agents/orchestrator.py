@@ -3,8 +3,10 @@ Orchestrator — LangGraph-based workflow that coordinates all agents.
 Accepts user query → resolves ticker → runs all agents → research (if BUY/SELL) → returns StockReport.
 """
 import json
+from datetime import datetime
 from typing import TypedDict, Optional
 from langgraph.graph import StateGraph, END
+from src.ai.llm_call_context import set_pipeline_timestamp
 
 from src.services.fundamentals_service import get_company_fundamentals
 from src.agents.fundamental_agent import run_fundamental_analysis
@@ -179,6 +181,7 @@ def run_analysis(ticker: str) -> dict:
     Returns:
         dict: Complete analysis report (serialized StockReport)
     """
+    set_pipeline_timestamp(datetime.utcnow())
     global _ANALYSIS_GRAPH
     if _ANALYSIS_GRAPH is None:
         _ANALYSIS_GRAPH = build_analysis_graph()
