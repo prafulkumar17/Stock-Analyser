@@ -74,6 +74,13 @@ def test_send_html_email_raises_if_credentials_missing(monkeypatch):
         send_html_email("S", "<b>h</b>", "h")
 
 
+def test_send_email_with_attachment_raises_if_credentials_missing(monkeypatch):
+    monkeypatch.delenv("GMAIL_SENDER_EMAIL", raising=False)
+    with pytest.raises(RuntimeError, match="GMAIL_SENDER_EMAIL"):
+        from src.notifier.email_sender import send_email_with_attachment
+        send_email_with_attachment("S", "<b>h</b>", "h", "/any/path.xlsx", "file.xlsx")
+
+
 def test_send_email_with_attachment_includes_xlsx(monkeypatch, tmp_path):
     """Verify attachment is encoded and included as a MIME part."""
     monkeypatch.setenv("GMAIL_SENDER_EMAIL", "sender@x.com")
@@ -109,3 +116,6 @@ def test_send_email_with_attachment_includes_xlsx(monkeypatch, tmp_path):
     parts = msg.get_payload()
     content_types = {p.get_content_type() for p in parts}
     assert "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" in content_types
+    xlsx_parts = [p for p in parts if p.get_content_type() == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]
+    assert len(xlsx_parts) == 1
+    assert xlsx_parts[0].get_filename() == "token_usage_2026-05-15.xlsx"

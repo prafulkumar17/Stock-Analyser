@@ -1,14 +1,19 @@
 """
 SMTP plumbing for sending HTML emails via Gmail app password.
 
-The single public function `send_html_email(subject, html_body, text_body)`
-constructs a multipart/alternative message and sends it via Gmail's SMTP
-on port 587 with STARTTLS. Credentials come from .env:
+Public functions:
+- `send_html_email(subject, html_body, text_body)` — constructs a
+  multipart/alternative message and sends it via Gmail's SMTP on port 587
+  with STARTTLS.
+- `send_email_with_attachment(subject, html_body, text_body,
+  attachment_path, attachment_name)` — same as above but attaches an xlsx
+  file (xlsx attachments only).
+
+Credentials come from .env:
 - GMAIL_SENDER_EMAIL
 - GMAIL_APP_PASSWORD (16-char Gmail app password; whitespace stripped)
 - EMAIL_RECIPIENT
 """
-import base64
 import os
 import smtplib
 from email import encoders
@@ -63,9 +68,16 @@ def send_email_with_attachment(
     attachment_name: str,
 ) -> None:
     """
-    Send an email with an inline HTML body and a file attachment.
+    Send an email with an inline HTML body and an xlsx attachment (xlsx only).
     Raises RuntimeError if credentials are missing.
+    Raises ValueError if attachment_path does not end with '.xlsx'.
     """
+    if not attachment_path.endswith(".xlsx"):
+        raise ValueError(
+            f"send_email_with_attachment only supports .xlsx files; "
+            f"got: {attachment_path!r}"
+        )
+
     sender = os.getenv("GMAIL_SENDER_EMAIL")
     password = os.getenv("GMAIL_APP_PASSWORD", "").replace(" ", "")
     recipient = os.getenv("EMAIL_RECIPIENT")
