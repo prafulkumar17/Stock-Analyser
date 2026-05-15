@@ -8,8 +8,11 @@ on port 587 with STARTTLS. Credentials come from .env:
 - GMAIL_APP_PASSWORD (16-char Gmail app password; whitespace stripped)
 - EMAIL_RECIPIENT
 """
+import base64
 import os
 import smtplib
+from email import encoders
+from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
@@ -45,6 +48,57 @@ def send_html_email(subject: str, html_body: str, text_body: str) -> None:
     msg["To"] = recipient
     msg.attach(MIMEText(text_body, "plain"))
     msg.attach(MIMEText(html_body, "html"))
+
+    with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as s:
+        s.starttls()
+        s.login(sender, password)
+        s.send_message(msg)
+
+
+def send_email_with_attachment(
+    subject: str,
+    html_body: str,
+    text_body: str,
+    attachment_path: str,
+    attachment_name: str,
+) -> None:
+    """
+    Send an email with an inline HTML body and a file attachment.
+    Raises RuntimeError if credentials are missing.
+    """
+    sender = os.getenv("GMAIL_SENDER_EMAIL")
+    password = os.getenv("GMAIL_APP_PASSWORD", "").replace(" ", "")
+    recipient = os.getenv("EMAIL_RECIPIENT")
+
+    if not sender:
+        raise RuntimeError("GMAIL_SENDER_EMAIL not set in .env")
+    if not password:
+        raise RuntimeError("GMAIL_APP_PASSWORD not set in .env")
+    if not recipient:
+        raise RuntimeError("EMAIL_RECIPIENT not set in .env")
+
+    msg = MIMEMultipart("mixed")
+    msg["Subject"] = subject
+    msg["From"] = sender
+    msg["To"] = recipient
+
+    body_part = MIMEMultipart("alternative")
+    body_part.attach(MIMEText(text_body, "plain"))
+    body_part.attach(MIMEText(html_body, "html"))
+    msg.attach(body_part)
+
+    with open(attachment_path, "rb") as f:
+        data = f.read()
+    attachment = MIMEBase(
+        "application",
+        "vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    attachment.set_payload(data)
+    encoders.encode_base64(attachment)
+    attachment.add_header(
+        "Content-Disposition", "attachment", filename=attachment_name
+    )
+    msg.attach(attachment)
 
     with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as s:
         s.starttls()

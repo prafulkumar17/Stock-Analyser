@@ -72,3 +72,40 @@ def test_send_html_email_raises_if_credentials_missing(monkeypatch):
     monkeypatch.delenv("GMAIL_SENDER_EMAIL", raising=False)
     with pytest.raises(RuntimeError, match="GMAIL_SENDER_EMAIL"):
         send_html_email("S", "<b>h</b>", "h")
+
+
+def test_send_email_with_attachment_includes_xlsx(monkeypatch, tmp_path):
+    """Verify attachment is encoded and included as a MIME part."""
+    monkeypatch.setenv("GMAIL_SENDER_EMAIL", "sender@x.com")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "abcdefghijklmnop")
+    monkeypatch.setenv("EMAIL_RECIPIENT", "recipient@x.com")
+
+    from openpyxl import Workbook
+    xlsx_path = str(tmp_path / "report.xlsx")
+    wb = Workbook(); wb.save(xlsx_path)
+
+    captured = {}
+
+    class _FakeSMTP:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def starttls(self): pass
+        def login(self, u, p): pass
+        def send_message(self, msg): captured["msg"] = msg
+
+    with patch("src.notifier.email_sender.smtplib.SMTP", _FakeSMTP):
+        from src.notifier.email_sender import send_email_with_attachment
+        send_email_with_attachment(
+            "Token Report 2026-05-15",
+            "<p>See attached.</p>",
+            "See attached.",
+            xlsx_path,
+            "token_usage_2026-05-15.xlsx",
+        )
+
+    msg = captured["msg"]
+    assert msg["Subject"] == "Token Report 2026-05-15"
+    parts = msg.get_payload()
+    content_types = {p.get_content_type() for p in parts}
+    assert "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" in content_types
