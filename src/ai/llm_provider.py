@@ -89,13 +89,23 @@ class RoutedLLM:
         fallback,
         fallback_bucket: TokenBucket,
         max_retries: int = 3,
+        primary_provider: str = "unknown",
+        primary_model_id: str = "unknown",
+        fallback_provider: str = "unknown",
+        fallback_model_id: str = "unknown",
     ):
         self._primary = (
-            RateLimitedLLM(primary, primary_bucket, max_retries=max_retries)
+            RateLimitedLLM(
+                primary, primary_bucket, max_retries=max_retries,
+                provider=primary_provider, model_id=primary_model_id,
+            )
             if primary is not None else None
         )
         self._fallback = (
-            RateLimitedLLM(fallback, fallback_bucket, max_retries=max_retries)
+            RateLimitedLLM(
+                fallback, fallback_bucket, max_retries=max_retries,
+                provider=fallback_provider, model_id=fallback_model_id,
+            )
             if fallback is not None else None
         )
 
@@ -141,6 +151,8 @@ def get_llm(model: str = "gemini-2.5-flash-lite", temperature: float = 0.3):
     return RoutedLLM(
         primary=primary, primary_bucket=_openrouter_bucket,
         fallback=fallback, fallback_bucket=_gemini_bucket,
+        primary_provider="openrouter", primary_model_id=OPENROUTER_MODEL,
+        fallback_provider="gemini", fallback_model_id=model,
     )
 
 
