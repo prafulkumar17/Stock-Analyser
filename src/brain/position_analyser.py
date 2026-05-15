@@ -14,6 +14,7 @@ from datetime import datetime
 from langchain_core.messages import HumanMessage, SystemMessage
 
 import src.ai.llm_provider as _llm_provider
+from src.ai.llm_call_context import LLMCallContext, set_llm_context
 from src.brain.schemas import PerAssetSnapshot
 from src.brain.utils import strip_markdown_fences
 
@@ -64,6 +65,14 @@ def compare_thesis(
     """
     user_msg = _build_prompt(bc_data, trade, snapshot)
     llm = _llm_provider.get_llm()
+    ticker = trade.get("ticker", "") if trade else ""
+    set_llm_context(LLMCallContext(
+        agent_name="position_analyser",
+        call_purpose="position thesis validation",
+        ticker=ticker,
+        asset_class="MCX" if ticker.upper().startswith("MCX_") else "NSE",
+        signal_timestamp=None,
+    ))
     response = llm.invoke([
         SystemMessage(content=_SYSTEM_PROMPT),
         HumanMessage(content=user_msg),

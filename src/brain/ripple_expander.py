@@ -11,6 +11,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 
 import src.ai.llm_provider as _llm_provider
+from src.ai.llm_call_context import LLMCallContext, get_pipeline_timestamp, set_llm_context
 from src.brain.schemas import Article, RippleGraph, RippleNode
 from src.brain.utils import strip_markdown_fences
 
@@ -63,6 +64,13 @@ PUBLISHED: {article.published_at}
 
 Produce the ripple graph."""
 
+    set_llm_context(LLMCallContext(
+        agent_name="ripple_expander",
+        call_purpose="3-tier ripple graph expansion",
+        ticker="",
+        asset_class="",
+        signal_timestamp=get_pipeline_timestamp(),
+    ))
     response = llm.invoke([
         SystemMessage(content=SYSTEM_PROMPT),
         HumanMessage(content=user_prompt),

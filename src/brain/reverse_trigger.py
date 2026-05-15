@@ -10,6 +10,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from sqlalchemy.orm import Session
 
 import src.ai.llm_provider as _llm_provider
+from src.ai.llm_call_context import LLMCallContext, get_pipeline_timestamp, set_llm_context
 from src.brain.memory import find_open_thesis_opposite
 from src.brain.schemas import Article, RippleNode
 
@@ -63,6 +64,13 @@ NEW ARTICLE:
 
 Does this new article contradict the original thesis?"""
 
+    set_llm_context(LLMCallContext(
+        agent_name="reverse_trigger",
+        call_purpose="thesis contradiction detection",
+        ticker=node.asset_hint,
+        asset_class="MCX" if node.asset_hint.upper().startswith("MCX_") else "NSE",
+        signal_timestamp=get_pipeline_timestamp(),
+    ))
     response = llm.invoke([
         SystemMessage(content=SYSTEM_PROMPT),
         HumanMessage(content=user_prompt),
