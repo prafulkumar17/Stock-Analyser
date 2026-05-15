@@ -121,15 +121,35 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         max_instances=1,
         replace_existing=True,
     )
-    # Mark-to-market every 5 min during NSE session (Mon-Fri 09:15-15:30 IST)
-    # so stop-loss and target-price triggers are evaluated intraday, not only
-    # at end-of-day. Cron fires at minute */5 across hours 9-15; the job itself
-    # is cheap when no open positions match the current market state.
+    # MCX evening session (15:30-23:30 IST) coverage. Reuses instant_emit_job
+    # with mcx_only=True so MCX_* BrainCalls landing after NSE close still
+    # open paper trades and fire soft-notify emails. Equity / option calls
+    # remain gated to 9-15 IST above — they'd otherwise execute at stale
+    # close-of-day prices.
+    sched.add_job(
+        instant_emit_job,
+        CronTrigger(
+            day_of_week="mon-fri",
+            hour="16-23",
+            minute="*/5",
+            timezone=IST,
+        ),
+        id="instant_emit_mcx",
+        kwargs={"mcx_only": True},
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+    # Mark-to-market every 5 min Mon-Fri 09:00-23:55 IST. Window covers both
+    # NSE/NFO equity+option session (09:15-15:30) and the MCX commodity session
+    # (09:00-23:30 for non-agri metals/energy). During 15:30-23:30 the equity
+    # and option ticks are no-ops (yfinance returns close, cache amortizes) but
+    # commodity positions get their stop/target evaluated against real LTPs.
     sched.add_job(
         mark_to_market_job,
         CronTrigger(
             day_of_week="mon-fri",
-            hour="9-15",
+            hour="9-23",
             minute="*/5",
             timezone=IST,
         ),
@@ -194,11 +214,14 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         commodity_option_emit_job, commodity_proactive_job,
     )
 
+    # MCX non-agri (gold, silver, copper, crude, natgas) trades till 23:30 IST,
+    # so commodity_emit runs through 23:55 to cover the full evening session —
+    # the most liquid window for energy/metals as it overlaps US trading.
     sched.add_job(
         commodity_option_emit_job,
         CronTrigger(
             day_of_week="mon-fri",
-            hour="9-15",
+            hour="9-23",
             minute="*/5",
             timezone=IST,
         ),

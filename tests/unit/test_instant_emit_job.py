@@ -372,3 +372,48 @@ def test_soft_notify_run_summary_records_count(in_memory_db, monkeypatch):
                 .filter_by(job_name="instant_emit")
                 .order_by(SchedulerJobRun.started_at.desc()).first())
     assert "2 soft emails sent" in (last_run.summary or "")
+
+
+def test_instant_emit_mcx_only_skips_non_mcx_tickers(in_memory_db, monkeypatch):
+    """mcx_only=True must restrict processing to MCX_* tickers so the evening
+    cron (16-23 IST, after NSE close) doesn't open equity trades at stale
+    close-of-day prices."""
+    _seed_call(in_memory_db, "c-equity", tier=2, conflict="News-only",
+               conviction=0.6, ticker="TCS.NS")
+    _seed_call(in_memory_db, "c-mcx", tier=2, conflict="News-only",
+               conviction=0.6, ticker="MCX_SILVER")
+
+    monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda t: 100.0)
+
+    instant_emit_job(mcx_only=True)
+
+    trades = in_memory_db.query(PaperTrade).all()
+    assert len(trades) == 1
+    assert trades[0].ticker == "MCX_SILVER"
+    last_run = (in_memory_db.query(SchedulerJobRun)
+                .filter_by(job_name="instant_emit_mcx")
+                .order_by(SchedulerJobRun.started_at.desc()).first())
+    assert last_run is not None
+    assert "1 trades opened" in (last_run.summary or "")
+
+
+def test_instant_emit_mcx_only_does_not_match_mcx_dot_ns_equity(
+    in_memory_db, monkeypatch,
+):
+    """SQL LIKE treats `_` as a single-char wildcard, so 'MCX_%' naively also
+    matches MCX.NS (Multi Commodity Exchange of India Ltd — an equity that
+    must stay on the 9-15 IST gate). The filter must escape the underscore."""
+    _seed_call(in_memory_db, "c-mcx-ns", tier=2, conflict="News-only",
+               conviction=0.6, ticker="MCX.NS")
+    _seed_call(in_memory_db, "c-mcx-gold", tier=2, conflict="News-only",
+               conviction=0.6, ticker="MCX_GOLD")
+
+    monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda t: 100.0)
+
+    instant_emit_job(mcx_only=True)
+
+    trades = in_memory_db.query(PaperTrade).all()
+    assert len(trades) == 1
+    assert trades[0].ticker == "MCX_GOLD"

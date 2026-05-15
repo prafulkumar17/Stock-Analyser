@@ -136,14 +136,14 @@ def test_get_close_price_normalizes_before_fetch(monkeypatch):
 def test_uses_upstox_for_equity_when_resolved(monkeypatch):
     """Equity ticker that resolves to an Upstox key uses Upstox spot, not yfinance."""
     monkeypatch.setattr("src.notifier.price_fetcher.equity_instrument_key",
-                        lambda t: "NSE_EQ|INE094A01015" if t == "HPCL.NS" else None)
+                        lambda t: "NSE_EQ|INE002A01018" if t == "RELIANCE.NS" else None)
     monkeypatch.setattr("src.notifier.price_fetcher.mcx_instrument_key",
                         lambda t: None)
     monkeypatch.setattr("src.notifier.price_fetcher.upstox_get_spot",
-                        lambda key: 412.75)
+                        lambda key: 1412.75)
     with patch("src.notifier.price_fetcher.yf.Ticker") as mock_yf:
-        price = get_close_price("HPCL.NS")
-    assert price == 412.75
+        price = get_close_price("RELIANCE.NS")
+    assert price == 1412.75
     mock_yf.assert_not_called()
 
 
@@ -176,6 +176,82 @@ def test_falls_back_to_yfinance_when_upstox_returns_none(monkeypatch):
         price = get_close_price("RELIANCE.NS")
     assert price == 99.99
     mock_yf.assert_called_once_with("RELIANCE.NS")
+
+
+def test_normalize_ticker_hpcl_aliased_to_hindpetro():
+    """HPCL is the company's common name; the listed NSE/BSE symbol is
+    HINDPETRO. Without this alias every HPCL signal drops at the price-fetch
+    boundary because Upstox / yfinance only carry the canonical symbol."""
+    assert _normalize_ticker("HPCL.NS") == "HINDPETRO.NS"
+    assert _normalize_ticker("HPCL.BO") == "HINDPETRO.BO"
+    assert _normalize_ticker("HPCL") == "HINDPETRO.NS"
+
+
+def test_zero_upstox_ltp_falls_through_to_yfinance(monkeypatch):
+    """Upstox returns last_price=0.0 on no-trade-today contracts. Must be
+    treated as missing so the fallback runs instead of caching a useless 0
+    that fails downstream `price > 0` checks."""
+    monkeypatch.setattr("src.notifier.price_fetcher.equity_instrument_key",
+                        lambda t: "NSE_EQ|FAKE")
+    monkeypatch.setattr("src.notifier.price_fetcher.mcx_instrument_key",
+                        lambda t: None)
+    monkeypatch.setattr("src.notifier.price_fetcher.upstox_get_spot",
+                        lambda key: 0.0)
+    fake_ticker = MagicMock()
+    fake_ticker.history.return_value = _fake_history(123.45)
+    with patch("src.notifier.price_fetcher.yf.Ticker",
+               return_value=fake_ticker) as mock_yf:
+        price = get_close_price("ILLIQUID.NS")
+    assert price == 123.45
+    mock_yf.assert_called_once_with("ILLIQUID.NS")
+
+
+def test_mcx_zero_ltp_uses_historical_settlement(monkeypatch):
+    """MCX_COTTON had no trades today → Upstox spot returns 0.0. Fall back to
+    most-recent settlement close from get_historical_candles (yfinance has
+    no MCX coverage)."""
+    monkeypatch.setattr("src.notifier.price_fetcher.equity_instrument_key",
+                        lambda t: None)
+    monkeypatch.setattr("src.notifier.price_fetcher.mcx_instrument_key",
+                        lambda t: "MCX_FO|510483")
+    monkeypatch.setattr("src.notifier.price_fetcher.upstox_get_spot",
+                        lambda key: 0.0)
+    monkeypatch.setattr(
+        "src.notifier.price_fetcher.get_historical_candles",
+        lambda key: pd.DataFrame({
+            "open": [55000.0, 55500.0],
+            "high": [55800.0, 55900.0],
+            "low": [54900.0, 55400.0],
+            "close": [55700.0, 55850.0],
+            "volume": [120, 90],
+            "oi": [12000, 12100],
+        }),
+    )
+    with patch("src.notifier.price_fetcher.yf.Ticker") as mock_yf:
+        price = get_close_price("MCX_COTTON")
+    assert price == 55850.0
+    mock_yf.assert_not_called()
+
+
+def test_mcx_zero_ltp_and_no_history_returns_none(monkeypatch):
+    """If LTP is 0 and historical candles are empty, fall through to yfinance
+    which has no MCX coverage and returns empty → None. Don't crash, don't
+    cache a 0."""
+    monkeypatch.setattr("src.notifier.price_fetcher.equity_instrument_key",
+                        lambda t: None)
+    monkeypatch.setattr("src.notifier.price_fetcher.mcx_instrument_key",
+                        lambda t: "MCX_FO|510483")
+    monkeypatch.setattr("src.notifier.price_fetcher.upstox_get_spot",
+                        lambda key: 0.0)
+    monkeypatch.setattr(
+        "src.notifier.price_fetcher.get_historical_candles",
+        lambda key: pd.DataFrame(),
+    )
+    fake_ticker = MagicMock()
+    fake_ticker.history.return_value = pd.DataFrame()
+    with patch("src.notifier.price_fetcher.yf.Ticker", return_value=fake_ticker):
+        price = get_close_price("MCX_COTTON")
+    assert price is None
 
 
 def test_unmapped_pattern_skips_upstox_and_uses_yfinance(monkeypatch):

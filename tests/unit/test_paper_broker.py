@@ -92,6 +92,27 @@ def test_build_open_params_skips_bare_commodity():
     assert paper_broker._build_open_params(_bare_commodity_trade()) is None
 
 
+def test_build_open_params_translates_reverse_to_sell():
+    """The brain emits 'REVERSE' meaning 'flip the prior thesis'; ledger PnL
+    treats REVERSE as SELL. Upstox only accepts BUY/SELL — sending REVERSE
+    returns UDAPI1057. The mirror must map REVERSE -> SELL."""
+    trade = _equity_trade(direction="REVERSE")
+    with patch("src.broker.paper_broker.equity_instrument_key",
+               return_value="NSE_EQ|INE002A01018"):
+        p = paper_broker._build_open_params(trade)
+    assert p["transaction_type"] == "SELL"
+
+
+def test_build_close_params_flips_reverse_via_sell_translation():
+    """Closing a REVERSE-direction trade goes REVERSE -> SELL (open mapping),
+    then _flip(SELL) -> BUY, which is the correct order to close a short."""
+    trade = _equity_trade(direction="REVERSE")
+    with patch("src.broker.paper_broker.equity_instrument_key",
+               return_value="NSE_EQ|INE002A01018"):
+        p = paper_broker._build_close_params(trade)
+    assert p["transaction_type"] == "BUY"
+
+
 def test_build_close_params_flips_direction():
     trade = _equity_trade(direction="BUY")
     with patch("src.broker.paper_broker.equity_instrument_key",

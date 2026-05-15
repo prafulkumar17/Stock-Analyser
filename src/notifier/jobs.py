@@ -73,16 +73,22 @@ def _already_soft_emailed(db, call_id: str) -> bool:
     ).first() is not None
 
 
-def instant_emit_job():
+def instant_emit_job(mcx_only: bool = False):
     """
     For new BrainCalls without a corresponding PaperTrade:
       1. Fetch current price for the ticker
       2. Open a paper-trade
       3. If the call is REVERSE, close any open opposite-direction trade on the ticker
       4. If the call meets instant criteria, send instant email + log it
+
+    When mcx_only=True, restrict the candidate set to MCX_* tickers only.
+    Wired up as a second cron (`instant_emit_mcx`) covering 16-23 IST so the
+    MCX evening session gets trade-opens and soft-notify emails without
+    extending equity processing past NSE close.
     """
     db = SessionLocal()
-    run = SchedulerJobRun(job_name="instant_emit")
+    run = SchedulerJobRun(
+        job_name="instant_emit_mcx" if mcx_only else "instant_emit")
     db.add(run); db.commit()
 
     opened = 0
@@ -96,11 +102,17 @@ def instant_emit_job():
         # eligible across runs and naturally retry once headroom frees up
         # (Phase 4c). Don't optimize this to a timestamp filter without
         # also handling the cap-freed-resume case explicitly.
-        new_calls = (db.query(BrainCall)
-                       .outerjoin(PaperTrade,
-                                  BrainCall.call_id == PaperTrade.call_id)
-                       .filter(PaperTrade.trade_id.is_(None))
-                       .all())
+        q = (db.query(BrainCall)
+               .outerjoin(PaperTrade,
+                          BrainCall.call_id == PaperTrade.call_id)
+               .filter(PaperTrade.trade_id.is_(None)))
+        if mcx_only:
+            # `_` is SQL LIKE's single-char wildcard, so a naive 'MCX_%' pattern
+            # would also match the equity ticker MCX.NS (Multi Commodity Exchange
+            # of India Ltd) — which is an equity that must stay on the 9-15 IST
+            # gate. Escape the underscore so only literal MCX_* (futures) match.
+            q = q.filter(BrainCall.ticker.like("MCX\\_%", escape="\\"))
+        new_calls = q.all()
 
         ledger = PaperTradeLedger(db)
 

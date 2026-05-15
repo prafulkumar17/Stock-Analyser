@@ -35,6 +35,20 @@ def _flip(direction: str) -> str:
     return "SELL" if direction.upper() == "BUY" else "BUY"
 
 
+def _broker_tx_type(direction: str) -> str:
+    """
+    Map internal PaperTrade.direction to a Upstox-acceptable transaction_type.
+
+    The brain emits "REVERSE" to mean "flip the prior thesis"; ledger._pnl_inr
+    already treats REVERSE the same as SELL (entry-exit profit formula). The
+    Upstox order API only accepts BUY or SELL — sending "REVERSE" returns
+    UDAPI1057 ("invalid transaction_type"). Map REVERSE -> SELL here so the
+    mirror is consistent with the internal P&L semantics.
+    """
+    d = (direction or "").upper()
+    return "SELL" if d == "REVERSE" else d
+
+
 def _is_mirrorable_equity(trade: PaperTrade) -> bool:
     """asset_class='equity' and the ticker is a real exchange ticker, not MCX_*."""
     if trade.asset_class != "equity":
@@ -53,7 +67,7 @@ def _build_open_params(trade: PaperTrade) -> Optional[dict]:
         return {
             "instrument_key": ikey,
             "quantity": int(trade.quantity or 0),
-            "transaction_type": (trade.direction or "").upper(),
+            "transaction_type": _broker_tx_type(trade.direction),
         }
     if trade.asset_class == "option":
         ikey = option_instrument_key(
@@ -68,7 +82,7 @@ def _build_open_params(trade: PaperTrade) -> Optional[dict]:
         return {
             "instrument_key": ikey,
             "quantity": qty,
-            "transaction_type": (trade.direction or "").upper(),
+            "transaction_type": _broker_tx_type(trade.direction),
         }
     return None  # mf, or anything else, is not mirrored
 

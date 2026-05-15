@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from src.api.analysis_routes import router as analysis_router
+from src.api.portfolio_route import router as portfolio_router
 from src.api.positions_routes import router as positions_router
 from src.api.stock_routes import router as stock_router
 from src.data.database import init_db
@@ -46,6 +47,7 @@ app.include_router(stock_router)
 app.include_router(analysis_router)
 app.include_router(scheduler_router)
 app.include_router(positions_router)
+app.include_router(portfolio_router)
 
 
 @app.on_event("startup")

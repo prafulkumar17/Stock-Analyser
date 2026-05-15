@@ -21,7 +21,10 @@ from typing import Optional
 import yfinance as yf
 
 from src.broker.instruments import equity_instrument_key, mcx_instrument_key
-from src.broker.upstox_client import get_spot as upstox_get_spot
+from src.broker.upstox_client import (
+    get_historical_candles,
+    get_spot as upstox_get_spot,
+)
 
 
 _CACHE_TTL_SEC = 30.0
@@ -34,6 +37,17 @@ _BARE_INDIAN_EQUITY = re.compile(r"^[A-Z][A-Z0-9&]{0,12}$")
 _SUFFIXED_EQUITY = re.compile(r"^[A-Z][A-Z0-9&\-]{0,15}\.(NS|BO)$")
 
 
+# Common-name → canonical NSE/BSE trading-symbol aliases. The brain or news
+# layer can surface a ticker by its colloquial / company name (e.g. "HPCL")
+# but the listed exchange symbol is different ("HINDPETRO"). Without this map
+# every signal for that name drops at the price-fetch boundary because
+# Upstox and yfinance only carry the canonical symbol.
+_CANONICAL_SYMBOL_ALIASES = {
+    "HPCL.NS": "HINDPETRO.NS",
+    "HPCL.BO": "HINDPETRO.BO",
+}
+
+
 def _normalize_ticker(ticker: str) -> str:
     """
     Defensive normalization at the price-fetch boundary.
@@ -44,13 +58,17 @@ def _normalize_ticker(ticker: str) -> str:
     BrainCall with ticker='INFY' produced an entry_price of ₹12.25 instead of
     the actual NSE close near ₹1,500.
 
+    After suffixing, common-name aliases (e.g. HPCL.NS → HINDPETRO.NS) are
+    rewritten so the brain can emit either form and both resolve to the listed
+    canonical symbol.
+
     Tickers that already carry an exchange suffix (.NS, .BO), commodity codes
     (MCX_*), option symbols (with dashes), or indices (^NSEI) pass through
-    unchanged.
+    unchanged unless they match a canonical alias.
     """
     if _BARE_INDIAN_EQUITY.match(ticker):
-        return ticker + ".NS"
-    return ticker
+        ticker = ticker + ".NS"
+    return _CANONICAL_SYMBOL_ALIASES.get(ticker, ticker)
 
 
 def _resolve_upstox_key(ticker: str) -> Optional[str]:
@@ -86,6 +104,24 @@ def get_close_price(ticker: str) -> Optional[float]:
             price = upstox_get_spot(upstox_key)
         except Exception as e:
             print(f"[price_fetcher] upstox {normalized} fetch failed: {e}")
+        # last_price=0 means the contract had zero trades in the current
+        # session (common for illiquid MCX futures like COTTON/KAPAS, also
+        # seen on circuit-locked equities). Treat as missing so we fall
+        # through instead of caching a zero that fails downstream `> 0` checks.
+        if price is not None and price <= 0:
+            price = None
+        # MCX has no yfinance coverage, so fall back to the most recent
+        # settlement close from Upstox historical candles. The exchange
+        # publishes a daily settlement even on no-trade days.
+        if price is None and normalized.startswith("MCX_"):
+            try:
+                hist = get_historical_candles(upstox_key)
+                if hist is not None and not hist.empty:
+                    last_close = float(hist["close"].iloc[-1])
+                    if last_close > 0:
+                        price = last_close
+            except Exception as e:
+                print(f"[price_fetcher] upstox historical {normalized} fetch failed: {e}")
 
     if price is None:
         try:

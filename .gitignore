@@ -24,3 +24,17 @@ chroma_data/
 # OS
 Thumbs.db
 .DS_Store
+
+# Playwright MCP cache
+.playwright-mcp/
+
+# Local archive (pre-rotation ledgers, db backups)
+archive/
+
+# Generated portfolio reports/screenshots (root only; preserves frontend/*.html, frontend/*.png)
+/portfolio_*.png
+/portfolio_*.html
+/portfolio_*.pdf
+
+# Local working ledger (root only)
+/ledger*.xlsx
