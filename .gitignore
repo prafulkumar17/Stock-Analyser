@@ -38,3 +38,6 @@ archive/
 
 # Local working ledger (root only)
 /ledger*.xlsx
+
+# Superpowers brainstorm artifacts
+.superpowers/

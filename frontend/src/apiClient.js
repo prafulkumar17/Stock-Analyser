@@ -35,6 +35,15 @@ export const api = {
 
   moneycontrolNews: (query) =>
     apiClient.get(`/analysis/moneycontrol/${encodeURIComponent(query)}`).then((r) => r.data),
+
+  portfolioHoldings: () =>
+    apiClient.get('/portfolio/holdings').then((r) => r.data),
+
+  portfolioTrades: () =>
+    apiClient.get('/portfolio/trades').then((r) => r.data),
+
+  portfolioEquityCurve: (days = 14) =>
+    apiClient.get('/portfolio/equity-curve', { params: { days } }).then((r) => r.data),
 };
 
 export const apiErrorMessage = (err) =>

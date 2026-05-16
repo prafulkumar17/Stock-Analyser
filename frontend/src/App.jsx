@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { BrainCircuit, BarChart3, ListChecks, Coins, BookOpen, Activity, Newspaper } from 'lucide-react';
+import { BrainCircuit, BarChart3, ListChecks, Coins, BookOpen, Activity, Newspaper, Wallet } from 'lucide-react';
 import FullAnalysis from './components/FullAnalysis';
 import WatchlistScanner from './components/WatchlistScanner';
 import CommodityResearch from './components/CommodityResearch';
 import StockResearch from './components/StockResearch';
 import IndividualAnalysis from './components/IndividualAnalysis';
 import NewsSearch from './components/NewsSearch';
+import Portfolio from './components/Portfolio/Portfolio';
 import './App.css';
 
 const VIEWS = [
+  { key: 'portfolio', label: 'Portfolio', icon: Wallet, component: Portfolio },
   { key: 'full', label: 'Full Analysis', icon: BarChart3, component: FullAnalysis },
   { key: 'scan', label: 'Watchlist Scan', icon: ListChecks, component: WatchlistScanner },
   { key: 'individual', label: 'Individual Tabs', icon: Activity, component: IndividualAnalysis },
@@ -18,11 +20,13 @@ const VIEWS = [
 ];
 
 function App() {
-  const [view, setView] = useState('full');
-  const Active = VIEWS.find((v) => v.key === view)?.component ?? FullAnalysis;
+  const [view, setView] = useState('portfolio');
+  const Active = VIEWS.find((v) => v.key === view)?.component ?? Portfolio;
+
+  const isWide = view === 'portfolio';
 
   return (
-    <div className="app-container">
+    <div className={`app-container ${isWide ? 'wide' : ''}`}>
       <header className="app-header animate-fade-in">
         <div className="logo-container">
           <BrainCircuit size={32} color="var(--accent-primary)" />

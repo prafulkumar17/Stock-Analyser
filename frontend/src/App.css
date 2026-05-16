@@ -5,6 +5,11 @@
   width: 100vw;
 }
 
+/* Portfolio dashboard needs more horizontal room for the holdings table. */
+.app-container.wide {
+  max-width: 1400px;
+}
+
 .app-header {
   text-align: center;
   margin-bottom: 3rem;
