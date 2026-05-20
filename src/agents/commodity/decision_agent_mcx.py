@@ -8,6 +8,7 @@ ATR multiples: stop = 1.5x, target = 3.0x.
 """
 import logging
 import math
+from typing import Optional
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -21,6 +22,12 @@ logger = logging.getLogger(__name__)
 WEIGHTS = {"macro": 0.20, "technical": 0.35, "trend": 0.25, "news": 0.20}
 ATR_STOP_MULT = 1.5
 ATR_TARGET_MULT = 3.0
+
+# Fallback percentage band off the price reference, used only when ATR-based
+# levels are unavailable AND the LLM gave no usable levels. 1:2 risk/reward,
+# mirroring the 1.5x/3.0x ATR ratio.
+FALLBACK_STOP_PCT = 0.03
+FALLBACK_TARGET_PCT = 0.06
 
 
 # trend_direction from trend node uses long-form labels (Uptrend/Downtrend/Sideways);
@@ -78,45 +85,117 @@ def run_mcx_decision_analysis(
 
     confidence = max(0.0, min(100.0, round(final * 10, 1)))
 
+    # Run the LLM first so stop/target are oriented by the FINAL direction, not
+    # the score-based one (a flipped decision otherwise gets levels on the wrong
+    # side). The LLM may also supply usable levels when ATR is unavailable.
+    llm_override = _llm_decide(symbol, macro, technical, trend, news, final, rule_decision)
+    decision = llm_override.get("decision", rule_decision)
+
     price = technical.get("current_price")
     atr = technical.get("atr")
     tick = float(symbol_cfg.get("tick_size") or 0.01)
 
-    if price is None or atr is None or atr <= 0:
-        levels = {"entry_price": None, "stop_loss": None, "target_price": None}
-        if rule_decision != "HOLD":
-            logger.warning(
-                "[MCX:%s] decision: missing price/atr → forcing HOLD", symbol)
-            rule_decision = "HOLD"
-    else:
-        if rule_decision == "BUY":
-            raw_stop = price - ATR_STOP_MULT * atr
-            raw_target = price + ATR_TARGET_MULT * atr
-        elif rule_decision == "SELL":
-            raw_stop = price + ATR_STOP_MULT * atr
-            raw_target = price - ATR_TARGET_MULT * atr
-        else:
-            raw_stop = raw_target = None
-        levels = {
-            "entry_price": _snap(price, tick),
-            "stop_loss": _snap(raw_stop, tick) if raw_stop is not None else None,
-            "target_price": _snap(raw_target, tick) if raw_target is not None else None,
-        }
+    entry_price, stop_loss, target_price = _compute_levels(
+        decision=decision, price=price, atr=atr, tick=tick, llm=llm_override,
+    )
 
-    llm_override = _llm_decide(symbol, macro, technical, trend, news, final, rule_decision)
+    reasoning = llm_override.get("reasoning", f"Weighted score {final}/10 ({rule_decision})")
 
-    decision = llm_override.get("decision", rule_decision)
+    # Hard guard: never emit a directional call without BOTH exit levels. If we
+    # couldn't compute them (no price/ATR and no usable LLM levels), downgrade to
+    # HOLD so the brain doesn't open an un-stopped MCX position.
+    if decision in ("BUY", "SELL") and (stop_loss is None or target_price is None):
+        logger.warning(
+            "[MCX:%s] %s signal lacks computable stop/target → forcing HOLD",
+            symbol, decision)
+        decision = "HOLD"
+        reasoning = (f"Signal suppressed: no stop/target computable for {symbol} "
+                     f"(missing price/ATR and no usable LLM levels). {reasoning}")
+
     return {
         "decision": decision,
         "confidence": llm_override.get("confidence", confidence),
-        "entry_price": levels["entry_price"],
-        "stop_loss": levels["stop_loss"],
-        "target_price": levels["target_price"],
-        "reasoning": llm_override.get("reasoning", f"Weighted score {final}/10 ({rule_decision})"),
+        "entry_price": entry_price,
+        "stop_loss": stop_loss,
+        "target_price": target_price,
+        "reasoning": reasoning,
         "final_score": final,
         "lot_size": symbol_cfg.get("lot_size"),
         "lot_unit": symbol_cfg.get("lot_unit"),
     }
+
+
+def _compute_levels(
+    *, decision: str, price: Optional[float], atr: Optional[float],
+    tick: float, llm: dict,
+) -> tuple[Optional[float], Optional[float], Optional[float]]:
+    """Return (entry_price, stop_loss, target_price), snapped to tick.
+
+    Fallback order for BUY/SELL:
+      1. ATR-based off current price (primary).
+      2. LLM-provided levels, accepted only if direction-correct vs the price ref.
+      3. Direction-oriented percentage band off the price ref.
+    Stop/target stay None if none of these can produce direction-correct levels;
+    the caller downgrades such a directional decision to HOLD. HOLD gets an entry
+    (when price is known) and no stop/target.
+    """
+    # Price reference for orientation checks and the percentage fallback: the
+    # live price if we have it, else the LLM's suggested entry.
+    ref = price if price is not None else llm.get("entry")
+    if price is not None:
+        entry = _snap(price, tick)
+    elif llm.get("entry") is not None:
+        entry = _snap(llm["entry"], tick)
+    else:
+        entry = None
+
+    if decision not in ("BUY", "SELL"):
+        return entry, None, None
+
+    # 1) ATR-based (primary)
+    if price is not None and atr is not None and atr > 0:
+        if decision == "BUY":
+            raw_stop = price - ATR_STOP_MULT * atr
+            raw_target = price + ATR_TARGET_MULT * atr
+        else:
+            raw_stop = price + ATR_STOP_MULT * atr
+            raw_target = price - ATR_TARGET_MULT * atr
+        return entry, _snap(raw_stop, tick), _snap(raw_target, tick)
+
+    # 2) LLM-provided levels — only if they sit on the correct side of `ref`
+    llm_stop, llm_target = llm.get("stop_loss"), llm.get("target")
+    if ref is not None and _oriented(decision, ref, llm_stop, llm_target):
+        return entry, _snap(llm_stop, tick), _snap(llm_target, tick)
+
+    # 3) Percentage band off the price reference
+    if ref is not None and ref > 0:
+        if decision == "BUY":
+            raw_stop = ref * (1.0 - FALLBACK_STOP_PCT)
+            raw_target = ref * (1.0 + FALLBACK_TARGET_PCT)
+        else:
+            raw_stop = ref * (1.0 + FALLBACK_STOP_PCT)
+            raw_target = ref * (1.0 - FALLBACK_TARGET_PCT)
+        return entry, _snap(raw_stop, tick), _snap(raw_target, tick)
+
+    # 4) Nothing usable
+    return entry, None, None
+
+
+def _oriented(
+    decision: str, ref: float,
+    stop: Optional[float], target: Optional[float],
+) -> bool:
+    """True if stop/target sit on the correct side of `ref` for `decision`.
+
+    BUY  → stop below, target above.   SELL → stop above, target below.
+    This is the guard the equity agent lacks (BUY targets below entry slip
+    through there); keep it here so MCX never accepts a wrong-side LLM level.
+    """
+    if stop is None or target is None:
+        return False
+    if decision == "BUY":
+        return stop < ref < target
+    return target < ref < stop  # SELL
 
 
 def _snap(value: float, tick: float) -> float:
@@ -175,6 +254,30 @@ def _parse(text: str) -> dict:
                 out["confidence"] = float(line.split(":", 1)[1].strip().rstrip("%"))
             except ValueError:
                 pass
+        elif line.startswith("ENTRY:"):
+            v = _parse_price(line.split(":", 1)[1])
+            if v is not None:
+                out["entry"] = v
+        elif line.startswith("STOP_LOSS:"):
+            v = _parse_price(line.split(":", 1)[1])
+            if v is not None:
+                out["stop_loss"] = v
+        elif line.startswith("TARGET:"):
+            v = _parse_price(line.split(":", 1)[1])
+            if v is not None:
+                out["target"] = v
         elif line.startswith("REASONING:"):
             out["reasoning"] = line.split(":", 1)[1].strip()
     return out
+
+
+def _parse_price(raw: str) -> Optional[float]:
+    """Best-effort parse of a price field; handles commas and 'a - b' ranges."""
+    tokens = (raw or "").replace(",", "").strip().split()
+    if not tokens:
+        return None
+    token = tokens[0].split("-")[0]  # take the low end of a range like "100-110"
+    try:
+        return float(token)
+    except ValueError:
+        return None

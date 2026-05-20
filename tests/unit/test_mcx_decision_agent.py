@@ -109,6 +109,69 @@ def test_decision_returns_hold_when_atr_or_price_missing(patched_llm):
     assert result["target_price"] is None
 
 
+def test_buy_uses_llm_levels_when_atr_missing(patched_llm):
+    """When ATR is unavailable, the LLM's STOP_LOSS/TARGET should be used
+    (currently they are discarded by _parse, so the call ships with None levels)."""
+    from src.agents.commodity.decision_agent_mcx import run_mcx_decision_analysis
+    patched_llm.set_default(
+        "DECISION: BUY\nCONFIDENCE: 80\nENTRY: 71850\n"
+        "STOP_LOSS: 71000\nTARGET: 73000\nREASONING: bullish, no ATR available"
+    )
+    result = run_mcx_decision_analysis(
+        symbol="GOLD", symbol_cfg=_gold_cfg(),
+        macro={"score": 8.0},
+        technical={"score": 8.0, "atr": None, "current_price": 71850.0,
+                   "trend": "Bullish"},
+        trend={"trend_direction": "Uptrend"},
+        news={"score": 7.0, "sentiment": "Bullish"},
+    )
+    assert result["decision"] == "BUY"
+    # LLM levels are direction-correct (stop below, target above) → used verbatim.
+    assert result["stop_loss"] == 71000.0
+    assert result["target_price"] == 73000.0
+
+
+def test_buy_percentage_fallback_when_no_atr_and_no_llm_levels(patched_llm):
+    """With no ATR and no LLM levels, fall back to a direction-oriented
+    percentage band off the current price (3% stop / 6% target for BUY)."""
+    from src.agents.commodity.decision_agent_mcx import run_mcx_decision_analysis
+    patched_llm.set_default(
+        "DECISION: BUY\nCONFIDENCE: 80\nREASONING: bullish but provided no price levels"
+    )
+    result = run_mcx_decision_analysis(
+        symbol="GOLD", symbol_cfg=_gold_cfg(),
+        macro={"score": 8.0},
+        technical={"score": 8.0, "atr": None, "current_price": 1000.0,
+                   "trend": "Bullish"},
+        trend={"trend_direction": "Uptrend"},
+        news={"score": 7.0, "sentiment": "Bullish"},
+    )
+    assert result["decision"] == "BUY"
+    assert result["stop_loss"] == 970.0    # 1000 * (1 - 0.03)
+    assert result["target_price"] == 1060.0  # 1000 * (1 + 0.06)
+
+
+def test_buy_forced_to_hold_when_levels_uncomputable(patched_llm):
+    """If the LLM overrides to BUY but no levels can be computed (no price,
+    no ATR, no usable LLM levels), the decision must be forced back to HOLD
+    so no directional call is emitted without an exit plan."""
+    from src.agents.commodity.decision_agent_mcx import run_mcx_decision_analysis
+    patched_llm.set_default(
+        "DECISION: BUY\nCONFIDENCE: 80\nREASONING: bullish vibes, no data"
+    )
+    result = run_mcx_decision_analysis(
+        symbol="GOLD", symbol_cfg=_gold_cfg(),
+        macro={"score": 5.0},
+        technical={"score": 5.0, "atr": None, "current_price": None,
+                   "trend": "Unknown"},
+        trend={"trend_direction": "Unknown"},
+        news={"score": 5.0, "sentiment": "Neutral"},
+    )
+    assert result["decision"] == "HOLD"
+    assert result["stop_loss"] is None
+    assert result["target_price"] is None
+
+
 def test_decision_weighted_score_uses_commodity_weights(patched_llm):
     from src.agents.commodity.decision_agent_mcx import run_mcx_decision_analysis
     patched_llm.set_default("")
