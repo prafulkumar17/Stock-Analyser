@@ -35,6 +35,11 @@ logger = logging.getLogger(__name__)
 TRADE_SIZE_INR = float(os.getenv("LEDGER_TRADE_SIZE_INR", "10000"))
 STARTING_CAPITAL_INR = float(os.getenv("LEDGER_STARTING_CAPITAL_INR", "1000000"))
 
+# Fallback exit-level band, derived off the ACTUAL fill price when the brain's
+# own levels are missing or land on the wrong side of the fill. 1:2 risk/reward.
+REPAIR_STOP_PCT = float(os.getenv("LEDGER_REPAIR_STOP_PCT", "0.03"))
+REPAIR_TARGET_PCT = float(os.getenv("LEDGER_REPAIR_TARGET_PCT", "0.06"))
+
 
 def _orient_levels_by_direction(
     direction: str, entry: float,
@@ -64,32 +69,42 @@ def _orient_levels_by_direction(
     return stop_loss, target_price
 
 
-def _levels_oriented(
-    direction: str, entry: Optional[float],
+def _ensure_oriented_levels(
+    direction: str, fill: Optional[float],
     stop_loss: Optional[float], target_price: Optional[float],
-) -> bool:
+) -> tuple[Optional[float], Optional[float]]:
     """
-    True if stop/target sit on the correct side of the *actual fill* price.
+    Guarantee a BUY/SELL trade has a stop AND target on the correct side of the
+    *actual fill* price, repairing — never dropping — what the brain got wrong.
 
-    BUY  → stop < entry < target.   SELL → target < entry < stop.
+    BUY  wants stop < fill < target.   SELL wants target < fill < stop.
 
     The swap above only fixes cleanly-inverted pairs. It cannot fix the two
     real-world failures we see: (1) collapsed levels where entry==stop==target,
     and (2) levels computed off a stale price that drift to the wrong side of
-    the price the trade actually opens at. Both produce a target on the wrong
+    the price the trade actually opens at. Either leaves a level on the wrong
     side of the fill, which `evaluate_exit` "target-closes" instantly at a loss.
-    A target equal to entry is also rejected (zero-distance → instant close).
 
-    Non-BUY/SELL directions (e.g. REVERSE) never auto-exit on price, so they
-    pass through unchecked.
+    Any missing or wrong-side level (including one equal to the fill, which is a
+    zero-distance instant close) is re-derived from a percentage band off the
+    fill. A level the brain already placed correctly is preserved.
+
+    Non-BUY/SELL directions (e.g. REVERSE) don't auto-exit on price, so they are
+    left untouched and fall through to `validate_exit_levels`.
     """
-    if direction not in ("BUY", "SELL"):
-        return True
-    if entry is None or stop_loss is None or target_price is None:
-        return True  # missing-level case is handled by validate_exit_levels
+    if direction not in ("BUY", "SELL") or fill is None or fill <= 0:
+        return stop_loss, target_price
     if direction == "BUY":
-        return stop_loss < entry < target_price
-    return target_price < entry < stop_loss  # SELL
+        if stop_loss is None or stop_loss >= fill:
+            stop_loss = round(fill * (1.0 - REPAIR_STOP_PCT), 2)
+        if target_price is None or target_price <= fill:
+            target_price = round(fill * (1.0 + REPAIR_TARGET_PCT), 2)
+    else:  # SELL
+        if stop_loss is None or stop_loss <= fill:
+            stop_loss = round(fill * (1.0 + REPAIR_STOP_PCT), 2)
+        if target_price is None or target_price >= fill:
+            target_price = round(fill * (1.0 - REPAIR_TARGET_PCT), 2)
+    return stop_loss, target_price
 
 
 class PaperTradeLedger:
@@ -119,6 +134,11 @@ class PaperTradeLedger:
         stop_loss, target_price = _orient_levels_by_direction(
             call.direction, current_price, call.stop_loss, call.target_price,
         )
+        # Repair missing/wrong-side BUY/SELL levels off the actual fill so every
+        # trade opens with an oriented exit plan (preserving correct levels).
+        stop_loss, target_price = _ensure_oriented_levels(
+            call.direction, current_price, stop_loss, target_price,
+        )
         try:
             validate_exit_levels(stop_loss, target_price)
         except MissingExitLevelsError as e:
@@ -134,29 +154,6 @@ class PaperTradeLedger:
                     "call_id": call.call_id,
                     "direction": call.direction,
                     "generated_by": call.generated_by,
-                    "stop_loss": stop_loss,
-                    "target_price": target_price,
-                },
-            )
-            return None
-
-        # Reject any BUY/SELL whose target isn't on the correct side of the
-        # *actual fill* price — those "hit target" instantly and book a
-        # guaranteed loss (the AUTOAXLES/HATSUN/GOLDETF pattern).
-        if not _levels_oriented(call.direction, current_price, stop_loss, target_price):
-            reason = (f"levels not oriented for {call.direction} around fill "
-                      f"{current_price} (stop={stop_loss}, target={target_price})")
-            logger.warning("[trade_guard] rejecting %s/%s — %s",
-                           call.ticker, call.call_id, reason)
-            record_rejection(
-                asset_class=call.asset_class or "equity",
-                ticker=call.ticker,
-                reason=reason,
-                context={
-                    "call_id": call.call_id,
-                    "direction": call.direction,
-                    "generated_by": call.generated_by,
-                    "entry": current_price,
                     "stop_loss": stop_loss,
                     "target_price": target_price,
                 },

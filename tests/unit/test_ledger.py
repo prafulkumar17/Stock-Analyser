@@ -53,31 +53,28 @@ def test_open_trade_creates_paper_trade_row(in_memory_db):
     assert trade.status == "open"
 
 
-def test_open_trade_rejects_when_stop_loss_missing(in_memory_db):
-    call = _seed_call(in_memory_db, stop_loss=None)
+def test_open_trade_repairs_missing_stop_loss(in_memory_db):
+    """A BUY with no stop gets one derived below the fill; valid target kept."""
+    call = _seed_call(in_memory_db, direction="BUY", stop_loss=None, target_price=3900.0)
     ledger = PaperTradeLedger(in_memory_db)
     trade = ledger.open_trade(call, current_price=3800.0)
 
-    assert trade is None
-    # No row should have been inserted.
-    assert in_memory_db.query(PaperTrade).count() == 0
-    # Rejection buffered for the next flush.
-    assert len(trade_guard._REJECTIONS) == 1
-    rec = trade_guard._REJECTIONS[0]
-    assert rec["asset_class"] == "equity"
-    assert rec["ticker"] == "TCS.NS"
-    assert "stop_loss" in rec["reason"]
+    assert trade is not None
+    assert trade.target_price == 3900.0                 # valid target preserved
+    assert trade.stop_loss == round(3800.0 * 0.97, 2)   # stop derived below fill
+    assert trade.stop_loss < 3800.0
 
 
-def test_open_trade_rejects_when_target_price_missing(in_memory_db):
-    call = _seed_call(in_memory_db, target_price=None)
+def test_open_trade_repairs_missing_target(in_memory_db):
+    """A BUY with no target gets one derived above the fill; valid stop kept."""
+    call = _seed_call(in_memory_db, direction="BUY", stop_loss=3700.0, target_price=None)
     ledger = PaperTradeLedger(in_memory_db)
     trade = ledger.open_trade(call, current_price=3800.0)
 
-    assert trade is None
-    assert in_memory_db.query(PaperTrade).count() == 0
-    assert len(trade_guard._REJECTIONS) == 1
-    assert "target_price" in trade_guard._REJECTIONS[0]["reason"]
+    assert trade is not None
+    assert trade.stop_loss == 3700.0                      # valid stop preserved
+    assert trade.target_price == round(3800.0 * 1.06, 2)  # target derived above fill
+    assert trade.target_price > 3800.0
 
 
 def test_open_trade_idempotent_on_duplicate_call(in_memory_db):
@@ -88,33 +85,33 @@ def test_open_trade_idempotent_on_duplicate_call(in_memory_db):
     assert t1.trade_id == t2.trade_id  # same trade returned, not duplicate
 
 
-def test_open_trade_rejects_buy_with_target_at_or_below_fill(in_memory_db):
-    """A BUY whose target sits at/below the actual fill price 'hits target'
-    instantly and books a guaranteed loss. Reject it.
-
-    Mirrors the real AUTOAXLES/M&M bug: stop == target, both below the price
-    the trade actually opened at (1731.1)."""
+def test_open_trade_repairs_buy_with_target_below_fill(in_memory_db):
+    """A BUY whose target sits at/below the actual fill is repaired, not dropped:
+    the wrong-side target is re-derived above the fill, the valid (below-fill)
+    stop is preserved. Mirrors the real AUTOAXLES/M&M bug (stop==target below
+    the fill price 1731.1)."""
     call = _seed_call(in_memory_db, direction="BUY",
                       stop_loss=1692.5, target_price=1692.5)
     ledger = PaperTradeLedger(in_memory_db)
     trade = ledger.open_trade(call, current_price=1731.1)
 
-    assert trade is None
-    assert in_memory_db.query(PaperTrade).count() == 0
-    assert len(trade_guard._REJECTIONS) == 1
-    assert "orient" in trade_guard._REJECTIONS[0]["reason"].lower()
+    assert trade is not None
+    assert trade.stop_loss == 1692.5            # valid BUY stop preserved (below fill)
+    assert trade.target_price > 1731.1          # wrong-side target re-derived above fill
+    assert trade.target_price == round(1731.1 * 1.06, 2)
 
 
-def test_open_trade_rejects_sell_with_target_at_or_above_fill(in_memory_db):
-    """A SELL needs target below the fill; a target above it is an instant loss."""
+def test_open_trade_repairs_sell_with_target_above_fill(in_memory_db):
+    """A SELL whose target is at/above the fill is repaired below the fill."""
     call = _seed_call(in_memory_db, direction="SELL",
                       stop_loss=3860.0, target_price=3850.0)
     ledger = PaperTradeLedger(in_memory_db)
     trade = ledger.open_trade(call, current_price=3800.0)
 
-    assert trade is None
-    assert in_memory_db.query(PaperTrade).count() == 0
-    assert len(trade_guard._REJECTIONS) == 1
+    assert trade is not None
+    assert trade.stop_loss == 3860.0            # valid SELL stop preserved (above fill)
+    assert trade.target_price < 3800.0          # re-derived below fill
+    assert trade.target_price == round(3800.0 * 0.94, 2)
 
 
 def test_open_trade_opens_correctly_oriented_sell(in_memory_db):
