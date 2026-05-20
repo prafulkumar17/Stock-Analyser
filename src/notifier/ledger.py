@@ -12,6 +12,7 @@ Key invariants:
 - Exit prices: stop hit -> close AT stop, target hit -> close AT target,
                time expired or REVERSE -> close at current price
 """
+import logging
 import os
 from datetime import datetime, timedelta
 from typing import Optional
@@ -21,6 +22,14 @@ from sqlalchemy.orm import Session
 
 from src.broker import paper_broker
 from src.data.database import BrainCall, PaperTrade
+from src.notifier.trade_guard import (
+    MissingExitLevelsError,
+    record_rejection,
+    validate_exit_levels,
+)
+
+
+logger = logging.getLogger(__name__)
 
 
 TRADE_SIZE_INR = float(os.getenv("LEDGER_TRADE_SIZE_INR", "10000"))
@@ -55,6 +64,34 @@ def _orient_levels_by_direction(
     return stop_loss, target_price
 
 
+def _levels_oriented(
+    direction: str, entry: Optional[float],
+    stop_loss: Optional[float], target_price: Optional[float],
+) -> bool:
+    """
+    True if stop/target sit on the correct side of the *actual fill* price.
+
+    BUY  → stop < entry < target.   SELL → target < entry < stop.
+
+    The swap above only fixes cleanly-inverted pairs. It cannot fix the two
+    real-world failures we see: (1) collapsed levels where entry==stop==target,
+    and (2) levels computed off a stale price that drift to the wrong side of
+    the price the trade actually opens at. Both produce a target on the wrong
+    side of the fill, which `evaluate_exit` "target-closes" instantly at a loss.
+    A target equal to entry is also rejected (zero-distance → instant close).
+
+    Non-BUY/SELL directions (e.g. REVERSE) never auto-exit on price, so they
+    pass through unchecked.
+    """
+    if direction not in ("BUY", "SELL"):
+        return True
+    if entry is None or stop_loss is None or target_price is None:
+        return True  # missing-level case is handled by validate_exit_levels
+    if direction == "BUY":
+        return stop_loss < entry < target_price
+    return target_price < entry < stop_loss  # SELL
+
+
 class PaperTradeLedger:
     """Open/close/mark pseudo-trades against a SQLAlchemy session."""
 
@@ -63,10 +100,13 @@ class PaperTradeLedger:
 
     # ---------- Open ----------
 
-    def open_trade(self, call: BrainCall, current_price: float) -> PaperTrade:
+    def open_trade(self, call: BrainCall, current_price: float) -> Optional[PaperTrade]:
         """
         Create a paper-trade for the given call, sized at TRADE_SIZE_INR.
         Idempotent on call_id — returns existing trade if already opened.
+
+        Returns None if the call is missing stop_loss or target_price; the
+        rejection is buffered for the per-job summary email.
         """
         existing = (self.db.query(PaperTrade)
                        .filter_by(call_id=call.call_id).first())
@@ -79,6 +119,49 @@ class PaperTradeLedger:
         stop_loss, target_price = _orient_levels_by_direction(
             call.direction, current_price, call.stop_loss, call.target_price,
         )
+        try:
+            validate_exit_levels(stop_loss, target_price)
+        except MissingExitLevelsError as e:
+            logger.warning(
+                "[trade_guard] rejecting %s/%s — %s",
+                call.ticker, call.call_id, e,
+            )
+            record_rejection(
+                asset_class=call.asset_class or "equity",
+                ticker=call.ticker,
+                reason=str(e),
+                context={
+                    "call_id": call.call_id,
+                    "direction": call.direction,
+                    "generated_by": call.generated_by,
+                    "stop_loss": stop_loss,
+                    "target_price": target_price,
+                },
+            )
+            return None
+
+        # Reject any BUY/SELL whose target isn't on the correct side of the
+        # *actual fill* price — those "hit target" instantly and book a
+        # guaranteed loss (the AUTOAXLES/HATSUN/GOLDETF pattern).
+        if not _levels_oriented(call.direction, current_price, stop_loss, target_price):
+            reason = (f"levels not oriented for {call.direction} around fill "
+                      f"{current_price} (stop={stop_loss}, target={target_price})")
+            logger.warning("[trade_guard] rejecting %s/%s — %s",
+                           call.ticker, call.call_id, reason)
+            record_rejection(
+                asset_class=call.asset_class or "equity",
+                ticker=call.ticker,
+                reason=reason,
+                context={
+                    "call_id": call.call_id,
+                    "direction": call.direction,
+                    "generated_by": call.generated_by,
+                    "entry": current_price,
+                    "stop_loss": stop_loss,
+                    "target_price": target_price,
+                },
+            )
+            return None
         trade = PaperTrade(
             trade_id=uuid4().hex,
             call_id=call.call_id,
@@ -150,6 +233,13 @@ class PaperTradeLedger:
             return
         self._close(trade, exit_price=current_price, reason="closed_reverse")
         paper_broker.mirror_close(trade, exit_reason="reverse")
+
+    def close_for_thesis_exit(self, trade: PaperTrade, current_price: float) -> None:
+        """Close a trade because position_analyser returned EXIT."""
+        if trade.status != "open":
+            return
+        self._close(trade, exit_price=current_price, reason="closed_thesis_exit")
+        paper_broker.mirror_close(trade, exit_reason="thesis_exit")
 
     # ---------- Internal ----------
 
