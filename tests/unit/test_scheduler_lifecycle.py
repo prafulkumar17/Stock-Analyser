@@ -26,7 +26,6 @@ def test_start_returns_scheduler_with_all_jobs(monkeypatch):
         "news_poll", "proactive_scan", "thesis_expiry", "cache_cleanup",
         "instant_emit", "instant_emit_mcx",
         "mark_to_market", "daily_digest", "thesis_reeval",
-        "mf_scan",
         "option_translation", "option_proactive",
         "commodity_emit", "commodity_proactive",
         "mcx_universe_refresh", "token_usage_report",

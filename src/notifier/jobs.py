@@ -26,7 +26,6 @@ from src.notifier.email_templates import (
 from src.ledger.allocation_guard import can_open
 from src.notifier.ledger import PaperTradeLedger, TRADE_SIZE_INR
 from src.notifier.ledger_writer import write_ledger_workbook
-from src.mf.nav_fetcher import get_nav
 from src.notifier.price_fetcher import get_close_price
 from src.notifier.trade_guard import flush_rejections
 from src.options.chain_fetcher import get_option_premium, get_option_snapshot
@@ -267,7 +266,9 @@ def mark_to_market_job():
                     )
                     price = option_snap.premium if option_snap is not None else None
                 elif trade.asset_class == "mf":
-                    price = get_nav(trade.mf_scheme_code)
+                    logger.warning(f"Mutual funds no longer supported; skipping {trade.mf_scheme_code}")
+                    skipped += 1
+                    continue
                 else:
                     price = get_close_price(trade.ticker)
                 if price is None or price <= 0:

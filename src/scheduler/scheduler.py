@@ -5,9 +5,9 @@ Two ways to invoke `start()`:
 - embedded_in_api=True  -> called from FastAPI startup hook (in-process)
 - embedded_in_api=False -> called from `python -m src.scheduler.worker`
 
-Both modes register the same 15 jobs (Phases 2-4b-iii+token: news_poll, proactive_scan,
+Both modes register the same 14 jobs (15 add_job calls including the duplicate instant_emit) — Phases 2-4b-iii+token: news_poll, proactive_scan,
 thesis_expiry, cache_cleanup, instant_emit, mark_to_market, daily_digest,
-thesis_reeval, mf_scan, option_translation, option_proactive, commodity_emit,
+thesis_reeval, option_translation, option_proactive, commodity_emit,
 commodity_proactive, mcx_universe_refresh, token_usage_report) against the same in-process BackgroundScheduler.
 The flag is purely for reporting via /scheduler/status.
 """
@@ -181,18 +181,6 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
             timezone=IST,
         ),
         id="thesis_reeval",
-        coalesce=True,
-        max_instances=1,
-        replace_existing=True,
-    )
-
-    # Phase 4a job
-    from src.mf.job import mf_scan_job
-
-    sched.add_job(
-        mf_scan_job,
-        CronTrigger(day_of_week="fri", hour=16, minute=0, timezone=IST),
-        id="mf_scan",
         coalesce=True,
         max_instances=1,
         replace_existing=True,
