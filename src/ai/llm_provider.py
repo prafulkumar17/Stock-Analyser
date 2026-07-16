@@ -1,9 +1,10 @@
 """
-LLM provider — routes calls through OpenRouter (primary) with Gemini fallback.
+LLM provider — routes calls through Gemini (primary) with OpenRouter fallback.
 
-Why OpenRouter primary: Gemini's free-tier 1500 RPD on flash-lite was tripping
-the brain's news-poll circuit-breaker under normal load. OpenRouter (DeepSeek
-V3 free) gives fresh headroom; Gemini stays as the safety net.
+Gemini is the base model. OpenRouter (DeepSeek V3 free) stays wired as an
+automatic safety net that engages only when GEMINI_API_KEY is exhausted/errors
+*and* OPENROUTER_API_KEY is configured. Leave OPENROUTER_API_KEY unset to run
+Gemini-only.
 
 Each provider has its own token-bucket rate limiter; on any exception from
 the primary, the call is retried against the fallback. If both fail, a
@@ -108,6 +109,8 @@ class RoutedLLM:
             )
             if fallback is not None else None
         )
+        self._primary_label = primary_provider
+        self._fallback_label = fallback_provider
 
     def invoke(self, messages):
         primary_err: Optional[Exception] = None
@@ -117,8 +120,9 @@ class RoutedLLM:
             except Exception as e:
                 primary_err = e
                 logger.warning(
-                    "[llm_provider] primary (OpenRouter) failed (%s); "
-                    "falling back to Gemini", e,
+                    "[llm_provider] primary (%s) failed (%s); "
+                    "falling back to %s", self._primary_label, e,
+                    self._fallback_label,
                 )
         if self._fallback is not None:
             try:
@@ -135,24 +139,24 @@ class RoutedLLM:
 
 def get_llm(model: str = "gemini-2.5-flash-lite", temperature: float = 0.3):
     """
-    Returns a RoutedLLM that prefers OpenRouter and falls back to Gemini.
+    Returns a RoutedLLM that prefers Gemini and falls back to OpenRouter.
 
-    The `model` parameter names the Gemini fallback model — OpenRouter's
-    model id comes from OPENROUTER_MODEL env var. This preserves the existing
-    call-site signature.
+    The `model` parameter names the Gemini (primary) model — OpenRouter's
+    fallback model id comes from OPENROUTER_MODEL env var. This preserves the
+    existing call-site signature.
     """
-    primary = _build_openrouter_llm(temperature)
-    fallback = _build_gemini_llm(model, temperature)
+    primary = _build_gemini_llm(model, temperature)
+    fallback = _build_openrouter_llm(temperature)
     if primary is None and fallback is None:
         raise ValueError(
-            "No LLM API key configured. Set OPENROUTER_API_KEY and/or "
-            "GEMINI_API_KEY in .env"
+            "No LLM API key configured. Set GEMINI_API_KEY and/or "
+            "OPENROUTER_API_KEY in .env"
         )
     return RoutedLLM(
-        primary=primary, primary_bucket=_openrouter_bucket,
-        fallback=fallback, fallback_bucket=_gemini_bucket,
-        primary_provider="openrouter", primary_model_id=OPENROUTER_MODEL,
-        fallback_provider="gemini", fallback_model_id=model,
+        primary=primary, primary_bucket=_gemini_bucket,
+        fallback=fallback, fallback_bucket=_openrouter_bucket,
+        primary_provider="gemini", primary_model_id=model,
+        fallback_provider="openrouter", fallback_model_id=OPENROUTER_MODEL,
     )
 
 
