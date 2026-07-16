@@ -313,9 +313,7 @@ def render_daily_digest_email(
     n_reverse = sum(1 for c in calls if c.direction == "REVERSE")
     n_closed = len(closed_trades)
     equity_calls = [c for c in calls if (c.asset_class or "equity") == "equity"]
-    mf_calls = [c for c in calls if c.asset_class == "mf"]
     option_calls = [c for c in calls if c.asset_class == "option"]
-    n_mf = len(mf_calls)
     n_options = len(option_calls)
     n_options_translation = sum(1 for c in option_calls
                                 if c.generated_by == "option_translation")
@@ -345,32 +343,6 @@ def render_daily_digest_email(
             f"<td style='padding: 4px 8px; text-align: center;'>{cells[1]}</td>"
             f"<td style='padding: 4px 8px; text-align: center;'>{cells[2]}</td></tr>"
         )
-
-    # MF Picks section (Friday only)
-    mf_picks_html = ""
-    if mf_calls:
-        rows = ""
-        for c in mf_calls:
-            rows += (
-                f"<tr><td style='padding: 4px 8px;'>{c.sector or ''}</td>"
-                f"<td style='padding: 4px 8px;'>{c.mf_scheme_name or c.mf_scheme_code or ''}</td>"
-                f"<td style='padding: 4px 8px; text-align: right;'>"
-                f"{(c.sharpe_at_pick or 0):.2f}</td>"
-                f"<td style='padding: 4px 8px; color: #6b7280;'>"
-                f"{c.mf_category or ''}</td></tr>"
-            )
-        mf_picks_html = f"""
-      <h3>MF Picks This Week</h3>
-      <table style="border-collapse: collapse; margin-bottom: 16px; font-size: 13px;">
-        <tr style="background: #f3f4f6;">
-          <th style="padding: 4px 8px;">Sector</th>
-          <th style="padding: 4px 8px;">Scheme</th>
-          <th style="padding: 4px 8px;">Sharpe (1y)</th>
-          <th style="padding: 4px 8px;">Category</th>
-        </tr>
-        {rows}
-      </table>
-"""
 
     # Phase 4b-i — Options Today section
     options_today_html = ""
@@ -414,9 +386,6 @@ def render_daily_digest_email(
         if (t.asset_class or "equity") == "option":
             asset_label = "option"
             ticker_display = t.ticker  # synthetic option ID
-        elif (t.asset_class or "equity") == "mf":
-            asset_label = "mf"
-            ticker_display = t.mf_scheme_name or t.ticker
         else:
             asset_label = "stock"
             ticker_display = t.ticker
@@ -459,7 +428,6 @@ def render_daily_digest_email(
       </table>
       {f'<p style="margin: 0 0 16px; font-size: 13px; color: #6b7280;">{sandbox_line}</p>' if sandbox_line else ""}
 
-      {mf_picks_html}
       {options_today_html}
       <h3>Calls by cell (today)</h3>
       <table style="border-collapse: collapse; margin-bottom: 16px;">

@@ -105,5 +105,5 @@ def test_workbook_has_6_sheets(in_memory_db, tmp_path):
     write_ledger_workbook(in_memory_db, str(out))
     wb = load_workbook(out)
     expected = ["Open Positions", "Closed Positions", "Per-Cell Summary",
-                "Daily Equity Curve", "MF Picks", "Options"]
+                "Daily Equity Curve", "Options"]
     assert wb.sheetnames == expected

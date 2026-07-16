@@ -265,10 +265,6 @@ def mark_to_market_job():
                         trade.option_type,
                     )
                     price = option_snap.premium if option_snap is not None else None
-                elif trade.asset_class == "mf":
-                    logger.warning(f"Mutual funds no longer supported; skipping {trade.mf_scheme_code}")
-                    skipped += 1
-                    continue
                 else:
                     price = get_close_price(trade.ticker)
                 if price is None or price <= 0:
@@ -351,7 +347,7 @@ def thesis_reeval_job():
 
         for trade in open_trades:
             try:
-                if trade.asset_class in ("mf", "option"):
+                if trade.asset_class == "option":
                     skipped += 1
                     continue
 
