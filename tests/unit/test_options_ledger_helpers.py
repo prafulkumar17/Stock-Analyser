@@ -5,17 +5,29 @@ from uuid import uuid4
 import pytest
 
 from src.data.database import BrainCall, PaperTrade
+from src.notifier import trade_guard
 from src.options.ledger_helpers import (
     open_option_trade, evaluate_exit_option,
     OPTION_STOP_RATIO, OPTION_TARGET_RATIO,
 )
 
 
-def _seed_call(db, call_id="c-opt-1", direction="BUY", expiry=date(2026, 5, 8)):
+@pytest.fixture(autouse=True)
+def _clear_trade_guard_buffer():
+    trade_guard._REJECTIONS.clear()
+    yield
+    trade_guard._REJECTIONS.clear()
+
+
+def _seed_call(
+    db, call_id="c-opt-1", direction="BUY", expiry=date(2026, 5, 8),
+    stop_loss=72.65, target_price=290.60,
+):
     c = BrainCall(
         call_id=call_id, article_id=f"a-{call_id}",
         ticker=f"NIFTY-23000-CE-{expiry.isoformat()}", direction=direction,
         entry_price="x", entry_window="now",
+        stop_loss=stop_loss, target_price=target_price,
         time_horizon_days=(expiry - date.today()).days, reasoning="r",
         tier_depth=1, tier_conflict="Confirmed", conviction=0.85,
         ripple_chain_json="[]", source_news_json="[]", per_asset_snapshot_json="{}",
@@ -28,6 +40,42 @@ def _seed_call(db, call_id="c-opt-1", direction="BUY", expiry=date(2026, 5, 8)):
     )
     db.add(c); db.commit()
     return c
+
+
+def test_open_option_trade_rejects_when_stop_loss_missing(in_memory_db):
+    call = _seed_call(in_memory_db, stop_loss=None)
+    trade = open_option_trade(
+        in_memory_db, call,
+        premium=145.30, lot_size=50, lots=1, straddle_id=None,
+    )
+    assert trade is None
+    assert in_memory_db.query(PaperTrade).count() == 0
+    assert len(trade_guard._REJECTIONS) == 1
+    rec = trade_guard._REJECTIONS[0]
+    assert rec["asset_class"] == "option"
+    assert "stop_loss" in rec["reason"]
+
+
+def test_open_option_trade_rejects_when_target_price_missing(in_memory_db):
+    call = _seed_call(in_memory_db, target_price=None)
+    trade = open_option_trade(
+        in_memory_db, call,
+        premium=145.30, lot_size=50, lots=1, straddle_id=None,
+    )
+    assert trade is None
+    assert in_memory_db.query(PaperTrade).count() == 0
+
+
+def test_open_option_trade_persists_stop_loss_and_target(in_memory_db):
+    """When both levels are set on the call, they must land on the PaperTrade."""
+    call = _seed_call(in_memory_db, stop_loss=72.65, target_price=290.60)
+    trade = open_option_trade(
+        in_memory_db, call,
+        premium=145.30, lot_size=50, lots=1, straddle_id=None,
+    )
+    assert trade is not None
+    assert trade.stop_loss == 72.65
+    assert trade.target_price == 290.60
 
 
 def test_open_option_trade_creates_trade(in_memory_db):

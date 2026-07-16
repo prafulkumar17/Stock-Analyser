@@ -9,6 +9,13 @@ from src.data.database import (
 from src.mf.job import mf_scan_job
 
 
+_MF_DISABLED_REASON = (
+    "MF disabled by strict trade_guard rule: mf_scan_job emits BrainCalls with "
+    "stop_loss=None/target_price=None. Re-enable when mf_scan_job sets "
+    "explicit NAV stop/target."
+)
+
+
 def _seed_active_sectors(db, sectors):
     for s in sectors:
         db.add(ActiveSector(sector=s, enabled=True))
@@ -52,8 +59,9 @@ def test_mf_scan_emits_call_and_trade_per_active_sector(in_memory_db, monkeypatc
     assert it_call.sector == "IT"
     assert it_call.generated_by == "mf_scan"
     assert it_call.time_horizon_days == 90
-    assert it_call.stop_loss is None
-    assert it_call.target_price is None
+    # NAV-based stop/target: 38.42 * 0.92 stop, 38.42 * 1.30 target
+    assert it_call.stop_loss == pytest.approx(38.42 * 0.92)
+    assert it_call.target_price == pytest.approx(38.42 * 1.30)
     assert it_call.sharpe_at_pick == 1.85
 
     it_trade = next(t for t in trades if t.mf_scheme_code == "118780")

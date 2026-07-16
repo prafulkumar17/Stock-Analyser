@@ -18,25 +18,34 @@ from src.data.database import (
 from src.mf.scanner import pick_top_for_sector
 from src.ledger.allocation_guard import can_open
 from src.notifier.ledger import PaperTradeLedger, TRADE_SIZE_INR
+from src.notifier.trade_guard import flush_rejections
 from src.scheduler.sectors import get_active_sectors
 
 
 logger = logging.getLogger(__name__)
 
 
+# MF exit policy: 8% downside stop, 30% upside target on NAV at pick time.
+# Matches the 90-day MF horizon and the trade_guard requirement that every
+# trade have explicit stop+target.
+MF_STOP_RATIO = 0.92
+MF_TARGET_RATIO = 1.30
+
+
 def _emit_call(db, sector: str, pick: dict) -> BrainCall:
     """Create the BrainCall row for an MF pick."""
     article_id = f"mfscan-{sector}-{int(time.time() * 1000)}-{uuid4().hex[:6]}"
     call_id = uuid4().hex
+    nav = pick["latest_nav"]
     call = BrainCall(
         call_id=call_id,
         article_id=article_id,
         ticker=pick["scheme_code"],          # reuse ticker column for scheme code
         direction="BUY",
-        entry_price=f"NAV {pick['latest_nav']:.2f}",
+        entry_price=f"NAV {nav:.2f}",
         entry_window="next 1 day",
-        stop_loss=None,
-        target_price=None,
+        stop_loss=nav * MF_STOP_RATIO,
+        target_price=nav * MF_TARGET_RATIO,
         time_horizon_days=90,
         reasoning=(f"Top-Sharpe pick for sector {sector} (Sharpe {pick['sharpe']:.2f}). "
                    f"{pick['scheme_name']}."),
@@ -85,7 +94,9 @@ def mf_scan_job():
                     summaries.append(f"{sector}: skipped (cap_exceeded)")
                     continue
                 call = _emit_call(db, sector, pick)
-                ledger.open_trade(call, current_price=pick["latest_nav"])
+                if ledger.open_trade(call, current_price=pick["latest_nav"]) is None:
+                    summaries.append(f"{sector}: skipped (no stop/target)")
+                    continue
                 # The trade was opened as equity-default; we need to set MF metadata
                 trade = db.query(PaperTrade).filter_by(call_id=call.call_id).one()
                 trade.asset_class = "mf"
@@ -111,3 +122,4 @@ def mf_scan_job():
         run.finished_at = datetime.utcnow()
         db.commit()
         db.close()
+        flush_rejections("mf_scan")

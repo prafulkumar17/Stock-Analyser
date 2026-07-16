@@ -24,9 +24,11 @@ from src.options.chain_fetcher import (
     OptionSnapshot,
 )
 from src.options.strike_picker import pick_atm_strike, pick_expiry
-from src.options.ledger_helpers import open_option_trade
+from src.options.ledger_helpers import open_option_trade, OPTION_LOTS_PER_TRADE
+from src.options.levels import compute_option_levels, default_atr_pct_for_underlying
 from src.ledger.allocation_guard import can_open
 from src.broker import paper_broker
+from src.notifier.trade_guard import flush_rejections
 
 
 logger = logging.getLogger(__name__)
@@ -130,9 +132,9 @@ def commodity_option_emit_job():
                     continue
                 premium = snapshot.premium
 
-                # Allocation guard — option notional = premium * lot_size * lots(=1)
+                # Allocation guard — option notional = premium * lot_size * lots
                 if not can_open(db, asset_class="option",
-                                notional=premium * lot_size):
+                                notional=premium * lot_size * OPTION_LOTS_PER_TRADE):
                     skipped_cap += 1
                     logger.info(
                         "[commodity_emit] option cap exceeded; skipping %s",
@@ -142,6 +144,11 @@ def commodity_option_emit_job():
 
                 synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
                                 f"{expiry.isoformat()}")
+                opt_stop, opt_target = compute_option_levels(
+                    entry=premium,
+                    delta=snapshot.delta,
+                    underlying_atr_pct=default_atr_pct_for_underlying(underlying),
+                )
                 option_call = BrainCall(
                     call_id=uuid4().hex,
                     article_id=f"option-commodity-{call.call_id}",
@@ -149,8 +156,8 @@ def commodity_option_emit_job():
                     direction="BUY",
                     entry_price=f"premium {premium:.2f}",
                     entry_window="now",
-                    stop_loss=None,
-                    target_price=None,
+                    stop_loss=opt_stop,
+                    target_price=opt_target,
                     time_horizon_days=(expiry - today).days,
                     reasoning=(f"Commodity option emit for {call.ticker} {call.direction} "
                                f"({call.tier_conflict}, conv {call.conviction:.2f})"),
@@ -172,16 +179,18 @@ def commodity_option_emit_job():
                     option_strike=float(strike),
                     option_expiry=expiry,
                     option_lot_size=lot_size,
-                    option_lots=1,
+                    option_lots=OPTION_LOTS_PER_TRADE,
                     straddle_id=None,
                 )
                 db.add(option_call)
                 try:
                     trade = open_option_trade(
                         db, option_call,
-                        premium=premium, lot_size=lot_size, lots=1,
+                        premium=premium, lot_size=lot_size, lots=OPTION_LOTS_PER_TRADE,
                         straddle_id=None, snapshot=snapshot,
                     )
+                    if trade is None:
+                        continue
                     paper_broker.mirror_open(trade)
                     emitted += 1
                 except Exception:
@@ -207,6 +216,7 @@ def commodity_option_emit_job():
         run.finished_at = datetime.utcnow()
         db.commit()
         db.close()
+        flush_rejections("commodity_option_emit")
 
 
 def _monthly_expiry(underlying: str, today: date) -> Optional[date]:
@@ -242,6 +252,11 @@ def _emit_proactive_leg(db, *, source_ticker, underlying, strike, expiry,
     synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
                     f"{expiry.isoformat()}")
     today = date.today()
+    opt_stop, opt_target = compute_option_levels(
+        entry=premium,
+        delta=snapshot.delta if snapshot is not None else None,
+        underlying_atr_pct=default_atr_pct_for_underlying(underlying),
+    )
     bc = BrainCall(
         call_id=uuid4().hex,
         article_id=f"option-commodity-proactive-{straddle_id}-{option_type}",
@@ -249,7 +264,7 @@ def _emit_proactive_leg(db, *, source_ticker, underlying, strike, expiry,
         direction="BUY",
         entry_price=f"premium {premium:.2f}",
         entry_window="market open",
-        stop_loss=None, target_price=None,
+        stop_loss=opt_stop, target_price=opt_target,
         time_horizon_days=(expiry - today).days,
         reasoning=(f"Proactive monthly straddle: {underlying} {strike} "
                    f"{option_type} expiring {expiry.isoformat()} "
@@ -266,13 +281,13 @@ def _emit_proactive_leg(db, *, source_ticker, underlying, strike, expiry,
         option_strike=float(strike),
         option_expiry=expiry,
         option_lot_size=lot_size,
-        option_lots=1,
+        option_lots=OPTION_LOTS_PER_TRADE,
         straddle_id=straddle_id,
     )
     db.add(bc)
     try:
         open_option_trade(db, bc, premium=premium, lot_size=lot_size,
-                          lots=1, straddle_id=straddle_id,
+                          lots=OPTION_LOTS_PER_TRADE, straddle_id=straddle_id,
                           snapshot=snapshot)
     except Exception:
         db.rollback()
@@ -311,9 +326,9 @@ def commodity_proactive_job():
                     if snap is None or snap.premium <= 0:
                         continue
                     premium = snap.premium
-                    # Allocation guard — per-leg notional = premium * lot_size * lots(=1)
+                    # Allocation guard — per-leg notional = premium * lot_size * lots
                     if not can_open(db, asset_class="option",
-                                    notional=premium * lot_size):
+                                    notional=premium * lot_size * OPTION_LOTS_PER_TRADE):
                         logger.info(
                             "[commodity_proactive] cap exceeded for %s leg %s; skipping",
                             underlying, option_type,
@@ -343,3 +358,4 @@ def commodity_proactive_job():
         run.finished_at = datetime.utcnow()
         db.commit()
         db.close()
+        flush_rejections("commodity_proactive")

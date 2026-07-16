@@ -8,6 +8,8 @@ a PaperTrade for an option position. Idempotent on call_id.
 (target/stop/expiry-day-minus-1) and closes the position if any fires.
 Returns True if closed, False otherwise.
 """
+import logging
+import os
 from datetime import datetime, date, timedelta
 from typing import Optional
 from uuid import uuid4
@@ -16,11 +18,26 @@ from sqlalchemy.orm import Session
 
 from src.broker import paper_broker
 from src.data.database import BrainCall, PaperTrade
+from src.notifier.trade_guard import (
+    MissingExitLevelsError,
+    record_rejection,
+    validate_exit_levels,
+)
 from src.options.chain_fetcher import OptionSnapshot
+
+
+logger = logging.getLogger(__name__)
 
 
 OPTION_STOP_RATIO = 0.5      # Exit when premium drops to 50% of entry
 OPTION_TARGET_RATIO = 2.0    # Exit when premium doubles
+
+# Lots per option emission. Default 1 preserves existing test expectations;
+# bump via .env (OPTION_LOTS_PER_TRADE=2) to scale option notional uniformly
+# across all 4 option emitters (translation, proactive, commodity_emit,
+# commodity_proactive). The opener's `lots` parameter still overrides at
+# the call site if needed.
+OPTION_LOTS_PER_TRADE = int(os.getenv("OPTION_LOTS_PER_TRADE", "1"))
 
 
 def open_option_trade(
@@ -31,10 +48,13 @@ def open_option_trade(
     lots: int = 1,
     straddle_id: Optional[str] = None,
     snapshot: Optional[OptionSnapshot] = None,
-) -> PaperTrade:
+) -> Optional[PaperTrade]:
     """
     Create a paper-trade for an option position. Idempotent on call_id.
     Quantity = lot_size × lots; notional = premium × quantity.
+
+    Returns None if the call is missing stop_loss or target_price; the
+    rejection is buffered for the per-job summary email.
 
     `snapshot` captures Greeks/IV/OI/spot at entry. Optional so legacy tests
     that don't have access to a live chain still work; production callers
@@ -43,6 +63,28 @@ def open_option_trade(
     existing = db.query(PaperTrade).filter_by(call_id=call.call_id).first()
     if existing is not None:
         return existing
+
+    try:
+        validate_exit_levels(call.stop_loss, call.target_price)
+    except MissingExitLevelsError as e:
+        logger.warning(
+            "[trade_guard] rejecting option %s/%s — %s",
+            call.ticker, call.call_id, e,
+        )
+        record_rejection(
+            asset_class="option",
+            ticker=call.ticker,
+            reason=str(e),
+            context={
+                "call_id": call.call_id,
+                "underlying": call.option_underlying,
+                "strike": call.option_strike,
+                "option_type": call.option_type,
+                "generated_by": call.generated_by,
+                "premium": premium,
+            },
+        )
+        return None
 
     quantity = lot_size * lots
     notional = premium * quantity
@@ -67,8 +109,8 @@ def open_option_trade(
         notional_inr=notional,
         entry_price=premium,
         quantity=float(quantity),
-        stop_loss=None,        # option exits use ratio-based, not absolute
-        target_price=None,
+        stop_loss=call.stop_loss,
+        target_price=call.target_price,
         time_horizon_days=call.time_horizon_days,
         expires_at=expires_at,
         opened_at=datetime.utcnow(),

@@ -19,6 +19,7 @@ def _seed_option_call(db, *, call_id="c1"):
         call_id=call_id, article_id=f"a-{call_id}",
         ticker=f"NIFTY-23000-CE-{expiry.isoformat()}", direction="BUY",
         entry_price="x", entry_window="x", time_horizon_days=10, reasoning="r",
+        stop_loss=50.0, target_price=200.0,
         tier_depth=1, tier_conflict="Confirmed", conviction=0.85,
         ripple_chain_json="[]", source_news_json="[]", per_asset_snapshot_json="{}",
         thesis_id=str(uuid4()), emit_market_state="open", data_freshness="fresh",

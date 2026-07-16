@@ -20,9 +20,11 @@ from src.options.chain_fetcher import (
 from src.options.strike_picker import (
     pick_atm_strike, underlying_for_sector, pick_expiry,
 )
-from src.options.ledger_helpers import open_option_trade
+from src.options.ledger_helpers import open_option_trade, OPTION_LOTS_PER_TRADE
+from src.options.levels import compute_option_levels, default_atr_pct_for_underlying
 from src.ledger.allocation_guard import can_open
 from src.broker import paper_broker
+from src.notifier.trade_guard import flush_rejections
 
 
 logger = logging.getLogger(__name__)
@@ -128,8 +130,8 @@ def option_translation_job():
                 premium = snapshot.premium
 
                 lot_size = _lot_size_for(underlying)
-                # Allocation guard — option notional = premium * lot_size * lots(=1)
-                notional = premium * lot_size
+                # Allocation guard — option notional = premium * lot_size * lots
+                notional = premium * lot_size * OPTION_LOTS_PER_TRADE
                 if not can_open(db, asset_class="option", notional=notional):
                     skipped_cap += 1
                     logger.info(
@@ -140,6 +142,11 @@ def option_translation_job():
 
                 synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
                                 f"{expiry.isoformat()}")
+                opt_stop, opt_target = compute_option_levels(
+                    entry=premium,
+                    delta=snapshot.delta,
+                    underlying_atr_pct=default_atr_pct_for_underlying(underlying),
+                )
                 option_call = BrainCall(
                     call_id=uuid4().hex,
                     article_id=f"option-translate-{call.call_id}",
@@ -147,8 +154,8 @@ def option_translation_job():
                     direction="BUY",  # always BUY in v1
                     entry_price=f"premium {premium:.2f}",
                     entry_window="now",
-                    stop_loss=None,
-                    target_price=None,
+                    stop_loss=opt_stop,
+                    target_price=opt_target,
                     time_horizon_days=(expiry - today).days,
                     reasoning=(f"Option translation of {call.ticker} {call.direction} "
                                f"({call.tier_conflict}, conv {call.conviction:.2f})"),
@@ -170,7 +177,7 @@ def option_translation_job():
                     option_strike=float(strike),
                     option_expiry=expiry,
                     option_lot_size=lot_size,
-                    option_lots=1,
+                    option_lots=OPTION_LOTS_PER_TRADE,
                     straddle_id=None,
                 )
                 db.add(option_call)
@@ -179,9 +186,11 @@ def option_translation_job():
                     # atomically commit BOTH the BrainCall add and the PaperTrade insert.
                     trade = open_option_trade(
                         db, option_call,
-                        premium=premium, lot_size=lot_size, lots=1,
+                        premium=premium, lot_size=lot_size, lots=OPTION_LOTS_PER_TRADE,
                         straddle_id=None, snapshot=snapshot,
                     )
+                    if trade is None:
+                        continue
                     paper_broker.mirror_open(trade)
                     emitted += 1
                 except Exception:
@@ -208,3 +217,4 @@ def option_translation_job():
         run.finished_at = datetime.utcnow()
         db.commit()
         db.close()
+        flush_rejections("option_translation")

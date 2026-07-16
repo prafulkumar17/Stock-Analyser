@@ -7,8 +7,12 @@ poison the whole run.
 """
 import logging
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from uuid import uuid4
 
+from src.brain.per_asset_validator import get_snapshot
+from src.brain.position_analyser import compare_thesis
+from src.brain.rate_limiter import BrainRateLimitedError
 from src.data.database import (
     BrainCall, EmailLog, PaperTrade, SessionLocal, SchedulerJobRun,
     TokenUsageLog,
@@ -17,12 +21,14 @@ from src.notifier.email_sender import send_html_email, send_email_with_attachmen
 from src.notifier.token_usage_report_writer import write_token_usage_report
 from src.notifier.email_templates import (
     render_instant_call_email, render_daily_digest_email,
+    render_thesis_reeval_email,
 )
 from src.ledger.allocation_guard import can_open
 from src.notifier.ledger import PaperTradeLedger, TRADE_SIZE_INR
 from src.notifier.ledger_writer import write_ledger_workbook
 from src.mf.nav_fetcher import get_nav
 from src.notifier.price_fetcher import get_close_price
+from src.notifier.trade_guard import flush_rejections
 from src.options.chain_fetcher import get_option_premium, get_option_snapshot
 from src.options.ledger_helpers import evaluate_exit_option
 
@@ -98,6 +104,7 @@ def instant_emit_job(mcx_only: bool = False):
     soft_emails_sent = 0
     skipped_cap = 0
     skipped_no_price = 0
+    rejected_no_levels = 0
     try:
         # Find calls that don't yet have a paper_trade.
         # NOTE: outerjoin (not "since last run"): cap-blocked calls remain
@@ -181,7 +188,9 @@ def instant_emit_job(mcx_only: bool = False):
                     )
                     continue
 
-                ledger.open_trade(call, current_price=price)
+                if ledger.open_trade(call, current_price=price) is None:
+                    rejected_no_levels += 1
+                    continue
                 opened += 1
 
                 # Instant email if criteria met
@@ -214,7 +223,8 @@ def instant_emit_job(mcx_only: bool = False):
                        f"{emails_sent} emails sent, "
                        f"{soft_emails_sent} soft emails sent, "
                        f"{skipped_cap} cap_exceeded, "
-                       f"{skipped_no_price} no_price")
+                       f"{skipped_no_price} no_price, "
+                       f"{rejected_no_levels} rejected_no_levels")
     except Exception as e:
         run.status = "error"
         run.error = str(e)
@@ -223,6 +233,7 @@ def instant_emit_job(mcx_only: bool = False):
         run.finished_at = datetime.utcnow()
         db.commit()
         db.close()
+        flush_rejections("instant_emit")
 
 
 def mark_to_market_job():
@@ -299,6 +310,217 @@ def mark_to_market_job():
         run.finished_at = datetime.utcnow()
         db.commit()
         db.close()
+
+
+def _flip_direction(direction: str) -> str:
+    """BUY ↔ SELL flip for thesis reversal. REVERSE input defaults to BUY."""
+    if direction == "BUY":
+        return "SELL"
+    if direction == "SELL":
+        return "BUY"
+    return "BUY"
+
+
+def thesis_reeval_job():
+    """
+    Every 15 min during market hours, re-evaluate the thesis on every open
+    equity / MCX paper-trade. One position_analyser LLM call per trade.
+
+    HOLD     -> update BrainCall.conviction with the LLM's new estimate.
+    EXIT     -> close trade at current price (reason "closed_thesis_exit").
+    REVERSE  -> close trade (reason "closed_reverse"), fabricate a new
+                BrainCall in the opposite direction with the snapshot's
+                recommended_stop / recommended_target, and open a fresh
+                paper-trade against it.
+
+    MF and option trades are skipped — no technicals layer to re-eval against.
+    """
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="thesis_reeval")
+    db.add(run); db.commit()
+
+    held = 0
+    exited = 0
+    reversed_ct = 0
+    skipped = 0
+    errored = 0
+    try:
+        ledger = PaperTradeLedger(db)
+        open_trades = db.query(PaperTrade).filter_by(status="open").all()
+
+        for trade in open_trades:
+            try:
+                if trade.asset_class in ("mf", "option"):
+                    skipped += 1
+                    continue
+
+                bc = (db.query(BrainCall)
+                        .filter_by(call_id=trade.call_id).first())
+                if bc is None:
+                    skipped += 1
+                    continue
+
+                current_price = get_close_price(trade.ticker)
+                if current_price is None or current_price <= 0:
+                    skipped += 1
+                    continue
+
+                snapshot = get_snapshot(trade.ticker, db)
+
+                bc_data = {
+                    "call_id": bc.call_id,
+                    "conviction": bc.conviction,
+                    "reasoning": bc.reasoning,
+                    "ripple_chain_json": bc.ripple_chain_json,
+                }
+                trade_dict = {
+                    "trade_id": trade.trade_id,
+                    "call_id": trade.call_id,
+                    "ticker": trade.ticker,
+                    "direction": trade.direction,
+                    "asset_class": trade.asset_class,
+                    "entry_price": trade.entry_price,
+                    "current_price": current_price,
+                    "unrealized_pnl_inr": trade.unrealized_pnl_inr,
+                    "notional_inr": trade.notional_inr,
+                    "time_horizon_days": trade.time_horizon_days,
+                    "tier": trade.tier,
+                    "conflict_bucket": trade.conflict_bucket,
+                    "stop_loss": trade.stop_loss,
+                    "target_price": trade.target_price,
+                    "opened_at": trade.opened_at,
+                    "option_underlying": trade.option_underlying,
+                }
+
+                try:
+                    verdict = compare_thesis(bc_data, trade_dict, snapshot)
+                except BrainRateLimitedError:
+                    skipped += 1
+                    continue
+                except ValueError as e:
+                    logger.warning(
+                        "thesis_reeval: bad LLM response for %s: %s",
+                        trade.ticker, e,
+                    )
+                    errored += 1
+                    continue
+
+                action = verdict.get("action")
+                if action == "HOLD":
+                    new_conviction = verdict.get("updated_conviction")
+                    if new_conviction is not None:
+                        bc.conviction = float(new_conviction)
+                        db.commit()
+                    held += 1
+                elif action == "EXIT":
+                    ledger.close_for_thesis_exit(trade, current_price=current_price)
+                    _send_reeval_email_safe(
+                        db, trade, verdict, action="EXIT", new_trade=None,
+                    )
+                    exited += 1
+                elif action == "REVERSE":
+                    ledger.close_for_reverse(trade, current_price=current_price)
+                    new_trade = _open_reversal_trade(
+                        db, ledger, trade, snapshot, verdict, current_price,
+                    )
+                    _send_reeval_email_safe(
+                        db, trade, verdict, action="REVERSE", new_trade=new_trade,
+                    )
+                    reversed_ct += 1
+                else:
+                    errored += 1
+            except Exception as e:
+                logger.exception(
+                    f"thesis_reeval per-trade failure {trade.trade_id}: {e}",
+                )
+                errored += 1
+
+        if exited or reversed_ct:
+            try:
+                write_ledger_workbook(db, LEDGER_PATH)
+            except PermissionError:
+                logger.warning(
+                    f"ledger file locked at {LEDGER_PATH}; skipping write",
+                )
+            except Exception as e:
+                logger.exception(f"ledger write failed: {e}")
+
+        run.status = "success"
+        run.summary = (
+            f"{held} hold, {exited} exit, {reversed_ct} reverse, "
+            f"{skipped} skipped, {errored} errored"
+        )
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("thesis_reeval fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()
+        flush_rejections("thesis_reeval")
+
+
+def _open_reversal_trade(db, ledger, old_trade, snapshot, verdict, current_price):
+    """Fabricate a flipped-direction BrainCall + open paper-trade against it."""
+    new_call_id = uuid4().hex
+    horizon = old_trade.time_horizon_days or 5
+    new_direction = _flip_direction(old_trade.direction)
+    # hour_bucket follows the same convention as call_emitter — UTC hour epoch
+    import time as _time
+    hour_bucket = int(_time.time() // 3600)
+    new_call = BrainCall(
+        call_id=new_call_id,
+        article_id=f"thesis_reeval:{old_trade.call_id}",
+        ticker=old_trade.ticker,
+        direction=new_direction,
+        entry_price="market",
+        entry_window="immediate",
+        stop_loss=snapshot.recommended_stop,
+        target_price=snapshot.recommended_target,
+        time_horizon_days=horizon,
+        reasoning=verdict.get("reasoning") or "thesis reversed by re-eval",
+        tier_depth=1,
+        tier_conflict="Confirmed",
+        conviction=float(verdict.get("updated_conviction") or 0.5),
+        ripple_chain_json="[]",
+        source_news_json="[]",
+        per_asset_snapshot_json="{}",
+        thesis_id=str(uuid4()),
+        emit_market_state="open",
+        data_freshness="fresh",
+        sector=old_trade.sector,
+        generated_by="thesis_reeval",
+        hour_bucket=hour_bucket,
+        asset_class=old_trade.asset_class or "equity",
+    )
+    db.add(new_call); db.commit()
+    return ledger.open_trade(new_call, current_price=current_price)
+
+
+def _send_reeval_email_safe(db, trade, verdict, *, action, new_trade):
+    """Wrap email send in try/except — verdict actions are durable, emails are best-effort."""
+    try:
+        subject, html, text = render_thesis_reeval_email(
+            trade=trade, verdict=verdict, action=action, new_trade=new_trade,
+        )
+        send_html_email(subject, html, text)
+        db.add(EmailLog(
+            email_type="thesis_reeval",
+            recipient=os.getenv("EMAIL_RECIPIENT", ""),
+            subject=subject, related_call_id=trade.call_id,
+            status="sent",
+        ))
+        db.commit()
+    except Exception as e:
+        logger.exception(f"thesis_reeval email failed for {trade.trade_id}")
+        db.add(EmailLog(
+            email_type="thesis_reeval",
+            recipient=os.getenv("EMAIL_RECIPIENT", ""),
+            subject="(failed)", related_call_id=trade.call_id,
+            status="error", error=str(e),
+        ))
+        db.commit()
 
 
 def _starting_capital_inr() -> float:

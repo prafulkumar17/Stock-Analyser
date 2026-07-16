@@ -177,6 +177,114 @@ Source articles:
     return subject, html, text
 
 
+# ============== THESIS RE-EVAL EMAIL ==============
+
+
+_REEVAL_COLOR = {
+    "EXIT":    "#ef4444",   # red
+    "REVERSE": "#f59e0b",   # orange
+}
+
+
+def render_thesis_reeval_email(
+    *,
+    trade: PaperTrade,
+    verdict: dict,
+    action: str,
+    new_trade: Optional[PaperTrade] = None,
+) -> tuple[str, str, str]:
+    """Build (subject, html, text) for an auto-close / auto-flip notification.
+
+    action is "EXIT" or "REVERSE". new_trade is the freshly-opened flipped
+    trade for REVERSE (None for EXIT). The email is informational — the close
+    has already happened by the time this fires.
+    """
+    color = _REEVAL_COLOR.get(action, COLOR_NEUTRAL)
+    subject = (
+        f"[BRAIN-reeval] {action} {trade.direction} {trade.ticker} · "
+        f"P&L {trade.realized_pnl_inr or 0:+,.0f} ₹"
+    )
+
+    changes = verdict.get("changes") or []
+    changes_html = "".join(f"<li>{escape(str(c))}</li>" for c in changes)
+    reasoning = escape(verdict.get("reasoning") or "")
+
+    new_block_html = ""
+    new_block_txt = ""
+    if action == "REVERSE" and new_trade is not None:
+        new_block_html = f"""
+        <tr><td style="padding: 12px 16px; background: #fef3c7;
+                       border-top: 1px solid #e5e7eb;">
+          <b>New opposite-direction trade:</b><br>
+          {escape(new_trade.direction)} {escape(new_trade.ticker)} ·
+          Entry {new_trade.entry_price} ·
+          Stop {new_trade.stop_loss if new_trade.stop_loss is not None else 'n/a'} ·
+          Target {new_trade.target_price if new_trade.target_price is not None else 'n/a'}
+        </td></tr>
+        """
+        new_block_txt = (
+            f"\nNew opposite-direction trade:\n"
+            f"  {new_trade.direction} {new_trade.ticker} @ {new_trade.entry_price}"
+            f"  stop={new_trade.stop_loss}  target={new_trade.target_price}\n"
+        )
+
+    html = f"""
+    <html><body style="font-family: -apple-system, sans-serif; color: #111;
+                       max-width: 640px;">
+      <table style="border-collapse: collapse; width: 100%;
+                    border: 1px solid #e5e7eb; border-radius: 8px;
+                    overflow: hidden;">
+        <tr><td style="background: {color}; color: white; padding: 16px;
+                       font-size: 18px; font-weight: 600;">
+          {escape(action)} · {escape(trade.direction)} {escape(trade.ticker)}
+          <span style="float: right; font-weight: normal;">
+            P&amp;L {trade.realized_pnl_inr or 0:+,.0f} ₹
+          </span>
+        </td></tr>
+        <tr><td style="padding: 16px;">
+          <table style="width: 100%; border-collapse: collapse;">
+            <tr><td><b>Entry:</b></td><td>{trade.entry_price}</td>
+                <td><b>Exit:</b></td><td>{trade.exit_price}</td></tr>
+            <tr><td><b>Updated conviction:</b></td>
+                <td colspan="3">{verdict.get('updated_conviction', 'n/a')}</td></tr>
+          </table>
+        </td></tr>
+        <tr><td style="padding: 16px; border-top: 1px solid #e5e7eb;">
+          <h4 style="margin: 0 0 8px;">Reasoning</h4>
+          <p style="margin: 0;">{reasoning}</p>
+        </td></tr>
+        <tr><td style="padding: 16px; border-top: 1px solid #e5e7eb;">
+          <h4 style="margin: 0 0 8px;">What changed</h4>
+          <ul style="margin: 0; padding-left: 20px;">{changes_html}</ul>
+        </td></tr>
+        {new_block_html}
+        <tr><td style="padding: 8px 16px; background: #f3f4f6;
+                       font-size: 11px; color: #6b7280;">
+          Stock Brain — thesis_reeval · trade_id: {trade.trade_id[:8]}
+        </td></tr>
+      </table>
+    </body></html>
+    """
+
+    changes_txt = "\n".join(f"  - {c}" for c in changes)
+    text = f"""
+{action} · {trade.direction} {trade.ticker}    P&L {trade.realized_pnl_inr or 0:+,.0f} ₹
+
+Entry: {trade.entry_price}    Exit: {trade.exit_price}
+Updated conviction: {verdict.get('updated_conviction', 'n/a')}
+
+Reasoning:
+{verdict.get('reasoning', '')}
+
+What changed:
+{changes_txt}
+{new_block_txt}
+— Stock Brain (trade_id: {trade.trade_id[:8]})
+""".strip()
+
+    return subject, html, text
+
+
 # ============== DAILY DIGEST EMAIL ==============
 
 def _build_cell_grid(calls: Iterable[BrainCall]) -> dict:

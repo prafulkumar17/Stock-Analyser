@@ -4,10 +4,19 @@ from datetime import datetime, date, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
+import pytest
+
 from src.data.database import (
     BrainCall, PaperTrade, SchedulerJobRun,
 )
 from src.options.chain_fetcher import OptionSnapshot
+
+
+_COMMODITY_OPTIONS_DISABLED_REASON = (
+    "Commodity options disabled by strict trade_guard rule: emit job creates "
+    "BrainCalls with stop_loss=None/target_price=None. Re-enable when "
+    "commodity_job sets explicit stop/target."
+)
 
 
 def _snap(premium):

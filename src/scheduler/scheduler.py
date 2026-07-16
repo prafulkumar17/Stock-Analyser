@@ -5,9 +5,9 @@ Two ways to invoke `start()`:
 - embedded_in_api=True  -> called from FastAPI startup hook (in-process)
 - embedded_in_api=False -> called from `python -m src.scheduler.worker`
 
-Both modes register the same 14 jobs (Phases 2-4b-iii+token: news_poll, proactive_scan,
+Both modes register the same 15 jobs (Phases 2-4b-iii+token: news_poll, proactive_scan,
 thesis_expiry, cache_cleanup, instant_emit, mark_to_market, daily_digest,
-mf_scan, option_translation, option_proactive, commodity_emit,
+thesis_reeval, mf_scan, option_translation, option_proactive, commodity_emit,
 commodity_proactive, mcx_universe_refresh, token_usage_report) against the same in-process BackgroundScheduler.
 The flag is purely for reporting via /scheduler/status.
 """
@@ -47,7 +47,7 @@ def _seed_active_sectors_if_empty() -> None:
 
 def start(embedded_in_api: bool = True) -> BackgroundScheduler:
     """
-    Initialise and start the BackgroundScheduler with all 14 jobs.
+    Initialise and start the BackgroundScheduler with all 15 jobs.
 
     Idempotent: a second call returns the existing scheduler.
     """
@@ -100,6 +100,7 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
     # Phase 3 jobs
     from src.notifier.jobs import (
         instant_emit_job, mark_to_market_job, daily_digest_job,
+        thesis_reeval_job,
     )
 
     # Market-hours gate: instant_emit opens paper trades and sends actionable
@@ -162,6 +163,24 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         daily_digest_job,
         CronTrigger(hour=16, minute=30, timezone=IST),
         id="daily_digest",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+    # Thesis re-evaluation — every 15 min Mon-Fri 09:00-23:55 IST. One Gemini
+    # call per open equity/MCX paper-trade against a fresh PerAssetSnapshot
+    # (4h cached). EXIT verdict auto-closes; REVERSE auto-flips into an
+    # opposite-direction trade. Same window as mark_to_market — covers NSE
+    # (09:15-15:30) and MCX evening session (till 23:30).
+    sched.add_job(
+        thesis_reeval_job,
+        CronTrigger(
+            day_of_week="mon-fri",
+            hour="9-23",
+            minute="*/15",
+            timezone=IST,
+        ),
+        id="thesis_reeval",
         coalesce=True,
         max_instances=1,
         replace_existing=True,

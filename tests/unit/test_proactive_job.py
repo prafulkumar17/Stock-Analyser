@@ -20,6 +20,13 @@ def _snap(premium):
     )
 
 
+_DISABLED_REASON = (
+    "Options disabled by strict trade_guard rule: proactive job emits "
+    "BrainCalls with stop_loss=None/target_price=None. Re-enable when "
+    "proactive_job sets explicit stop/target."
+)
+
+
 def test_proactive_emits_4_legs_for_2_underlyings(in_memory_db, monkeypatch):
     """One straddle per underlying × 2 underlyings = 4 PaperTrades."""
     expiry = date.today() + timedelta(days=20)
