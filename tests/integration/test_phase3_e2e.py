@@ -1,4 +1,5 @@
-"""End-to-end Phase 3: instant call -> open trade -> price hits target -> close + ledger."""
+"""End-to-end Phase 3: instant call -> proposal -> approve -> open trade ->
+price hits target -> close + ledger."""
 from datetime import datetime
 from unittest.mock import patch
 from uuid import uuid4
@@ -6,8 +7,9 @@ from uuid import uuid4
 import pytest
 from openpyxl import load_workbook
 
-from src.data.database import BrainCall, EmailLog, PaperTrade
+from src.data.database import BrainCall, EmailLog, PaperTrade, TradeProposal
 from src.notifier.jobs import instant_emit_job, mark_to_market_job
+from src.options.approval import approve_proposal
 
 
 @pytest.mark.integration
@@ -41,15 +43,28 @@ def test_phase3_e2e_high_conviction_call_to_target_close(
 
     instant_emit_job()
 
-    # Verify: trade opened, instant email sent, email logged
-    trade = in_memory_db.query(PaperTrade).filter_by(call_id="e2e-call").one()
-    assert trade.entry_price == 3800.0
-    assert trade.status == "open"
+    # Verify: a pending proposal was created (emit no longer opens trades),
+    # instant email sent, email logged.
+    proposal = in_memory_db.query(TradeProposal).filter_by(call_id="e2e-call").one()
+    assert proposal.status == "pending"
+    assert proposal.proposed_entry_price == 3800.0
+    assert in_memory_db.query(PaperTrade).filter_by(call_id="e2e-call").count() == 0
+
     assert "[BRAIN]" in captured_email["subject"]
 
     email = in_memory_db.query(EmailLog).filter_by(
         email_type="instant_call", related_call_id="e2e-call").one()
     assert email.status == "sent"
+
+    # Approve at the same fresh price the emitter saw (approval re-fetches its
+    # own price via src.options.approval.get_close_price).
+    monkeypatch.setattr("src.options.approval.get_close_price", lambda t: 3800.0)
+    result = approve_proposal(in_memory_db, proposal.proposal_id)
+    assert result.ok is True
+
+    trade = in_memory_db.query(PaperTrade).filter_by(call_id="e2e-call").one()
+    assert trade.entry_price == 3800.0
+    assert trade.status == "open"
 
     # Now: simulate price hitting target → run MTM
     out = tmp_path / "ledger.xlsx"

@@ -1,11 +1,24 @@
-"""End-to-end: option_proactive_job opens 4 paper trades (NIFTY+BankNIFTY × CE+PE)."""
+"""End-to-end: option_proactive_job proposes 4 legs (NIFTY+BankNIFTY × CE+PE);
+approving all 4 opens 4 paper trades sharing straddle ids."""
 from datetime import datetime, date, timedelta
 from uuid import uuid4
 
 import pytest
 
-from src.data.database import BrainCall, PaperTrade
+from src.data.database import BrainCall, PaperTrade, TradeProposal
+from src.options.approval import approve_proposal
+from src.options.chain_fetcher import OptionSnapshot
 from src.options.proactive_job import option_proactive_job
+
+
+def _snap(premium: float) -> OptionSnapshot:
+    # delta=None so compute_option_levels falls back to the flat ratio band
+    # — this test only cares about straddle grouping, not level math.
+    return OptionSnapshot(
+        premium=premium, underlying_spot=None, iv=None, delta=None,
+        gamma=None, theta=None, vega=None, oi=None, volume=None,
+        bid=None, ask=None,
+    )
 
 
 @pytest.mark.integration
@@ -17,19 +30,35 @@ def test_proactive_opens_4_legs_with_shared_straddle_ids(
     def fake_spot(u):
         return {"NIFTY": 23000.0, "BANKNIFTY": 49500.0}[u]
 
-    def fake_premium(u, s, e, t):
-        return {"CE": 200.0, "PE": 150.0}[t]
+    def fake_snapshot(u, s, e, t):
+        return _snap({"CE": 200.0, "PE": 150.0}[t])
 
     monkeypatch.setattr("src.options.proactive_job.SessionLocal",
                         lambda: in_memory_db)
     monkeypatch.setattr("src.options.proactive_job.get_underlying_spot",
                         fake_spot)
-    monkeypatch.setattr("src.options.proactive_job.get_option_premium",
-                        fake_premium)
+    # option_proactive_job prices via get_option_snapshot (not the thin
+    # get_option_premium wrapper) — mock the function actually called.
+    monkeypatch.setattr("src.options.proactive_job.get_option_snapshot",
+                        fake_snapshot)
     monkeypatch.setattr("src.options.proactive_job._monthly_expiry",
                         lambda u, today: expiry)
 
     option_proactive_job()
+
+    # Verify: 4 pending proposals created (proactive no longer opens trades
+    # directly — approval does, at a fresh premium).
+    proposals = in_memory_db.query(TradeProposal).filter_by(
+        asset_class="option").all()
+    assert len(proposals) == 4
+    assert all(p.status == "pending" for p in proposals)
+    assert in_memory_db.query(PaperTrade).filter_by(asset_class="option").count() == 0
+
+    # Approve every leg at the same fresh premiums.
+    monkeypatch.setattr("src.options.approval.get_option_snapshot", fake_snapshot)
+    for p in proposals:
+        res = approve_proposal(in_memory_db, p.proposal_id)
+        assert res.ok, res.reason
 
     trades = in_memory_db.query(PaperTrade).filter_by(asset_class="option").all()
     assert len(trades) == 4

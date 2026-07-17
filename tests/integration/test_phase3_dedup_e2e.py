@@ -4,13 +4,15 @@ from uuid import uuid4
 
 import pytest
 
-from src.data.database import BrainCall, EmailLog, PaperTrade
+from src.data.database import BrainCall, EmailLog, PaperTrade, TradeProposal
 from src.notifier.jobs import instant_emit_job, daily_digest_job
+from src.options.approval import approve_proposal
 
 
 @pytest.mark.integration
 def test_instant_emit_dedupes_paper_trades_and_emails(in_memory_db, monkeypatch):
-    """Same call run twice → exactly one trade, one email."""
+    """Same call run 3x → exactly one proposal, one email; approving that one
+    proposal opens exactly one trade."""
     call = BrainCall(
         call_id="dedup-call", article_id="a1", ticker="TCS.NS", direction="BUY",
         entry_price="x", entry_window="x",
@@ -34,10 +36,22 @@ def test_instant_emit_dedupes_paper_trades_and_emails(in_memory_db, monkeypatch)
     instant_emit_job()
     instant_emit_job()
 
-    assert in_memory_db.query(PaperTrade).filter_by(call_id="dedup-call").count() == 1
+    # Emit-stage dedup: exactly one proposal despite 3 runs (create_proposal is
+    # idempotent on call_id).
+    proposals = in_memory_db.query(TradeProposal).filter_by(call_id="dedup-call").all()
+    assert len(proposals) == 1
+    assert in_memory_db.query(PaperTrade).filter_by(call_id="dedup-call").count() == 0
+
     assert in_memory_db.query(EmailLog).filter_by(
         email_type="instant_call", related_call_id="dedup-call").count() == 1
     assert sent["n"] == 1
+
+    # Approving the single proposal opens exactly one trade — proves the
+    # emit-side dedup carries all the way through to the open-trade end state.
+    monkeypatch.setattr("src.options.approval.get_close_price", lambda t: 100.0)
+    result = approve_proposal(in_memory_db, proposals[0].proposal_id)
+    assert result.ok is True
+    assert in_memory_db.query(PaperTrade).filter_by(call_id="dedup-call").count() == 1
 
 
 @pytest.mark.integration
