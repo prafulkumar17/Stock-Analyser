@@ -332,6 +332,33 @@ class TradeProposal(Base):
     resulting_trade_id = Column(String, ForeignKey("paper_trades.trade_id"), nullable=True)
 
 
+class ShadowSignal(Base):
+    """
+    A signal the filters SKIPPED (tier gate, regime gate). We record it with
+    its would-be entry/stop/target and later replay historical candles to
+    determine the hypothetical outcome — so we can measure whether the filters
+    are actually helping or throwing away winners.
+    """
+    __tablename__ = "shadow_signals"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    call_id = Column(String, index=True)
+    ticker = Column(String, nullable=False)
+    direction = Column(String, nullable=False)
+    skip_reason = Column(String, nullable=False, index=True)  # 'tier' | 'regime'
+    conflict_bucket = Column(String, nullable=True)
+    conviction = Column(Float, nullable=True)
+    price_at_signal = Column(Float, nullable=False)
+    stop_loss = Column(Float, nullable=True)
+    target_price = Column(Float, nullable=True)
+    horizon_days = Column(Integer, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    # Resolution (filled in later by candle replay):
+    status = Column(String, nullable=False, default="pending", index=True)  # pending|win|loss|expired|unresolved
+    hypothetical_return_pct = Column(Float, nullable=True)
+    resolved_at = Column(DateTime, nullable=True)
+
+
 class TokenUsageLog(Base):
     """One row per LLM API call — token counts + cost for the day-end report."""
     __tablename__ = "token_usage_log"

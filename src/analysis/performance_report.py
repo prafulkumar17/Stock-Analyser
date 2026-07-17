@@ -256,6 +256,7 @@ class Report:
     alpha_pct: Optional[float] = None             # strategy return - benchmark return
     risk_multiples: Optional[dict] = None         # R-multiple summary (see risk_multiple_summary)
     per_trade_alpha: Optional[dict] = None        # avg per-trade alpha vs NIFTY over each hold
+    shadow: Optional[dict] = None                 # filtered-out signals' hypothetical outcomes
 
 
 def _nifty_buyhold_return_pct(start: datetime, end: datetime) -> Optional[float]:
@@ -369,7 +370,17 @@ def build_report(
         alpha_pct=alpha_pct,
         risk_multiples=risk_multiple_summary(trades),
         per_trade_alpha=per_trade_alpha,
+        shadow=_shadow_summary_safe(db),
     )
+
+
+def _shadow_summary_safe(db: Session) -> Optional[dict]:
+    try:
+        from src.analysis.shadow_signals import shadow_summary
+        return shadow_summary(db)
+    except Exception as e:  # pragma: no cover
+        logger.warning("[performance_report] shadow summary failed: %s", e)
+        return None
 
 
 def _fmt_inr(x: float) -> str:
@@ -443,6 +454,20 @@ def render_text(report: Report) -> str:
         lines.append("PER-TRADE ALPHA  (each trade's return minus NIFTY over its own hold)")
         lines.append(f"  avg alpha / trade ...... {pa['avg_alpha_pct']:+.2f}%   <- skill vs riding the market")
         lines.append(f"  trades beating NIFTY ... {pa['pct_beating_nifty']:.0f}%  (of {pa['n']})")
+
+    sh = report.shadow
+    if sh:
+        lines.append("")
+        lines.append("FILTERED-OUT SIGNALS  (what your filters skipped — hypothetical outcomes)")
+        lines.append(f"  skipped & resolved ..... {sh['n']}")
+        lines.append(f"  would-be win rate ...... {sh['win_rate']:.1f}%")
+        lines.append(f"  would-be avg return .... {sh['avg_return_pct']:+.2f}%")
+        for reason, g in sh["by_reason"].items():
+            lines.append(
+                f"    by {reason:<8} n={g['n']:<4} win={g['win_rate']:5.1f}%  "
+                f"avg={g['avg_return_pct']:+.2f}%"
+            )
+        lines.append("  (if these beat your taken trades, a filter may be too aggressive)")
 
     for dim, groups in report.by.items():
         lines.append("")

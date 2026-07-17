@@ -144,6 +144,7 @@ def instant_emit_job(mcx_only: bool = False):
         if REGIME_FILTER_ENABLED:
             from src.analysis.market_regime import market_regime_bullish
             regime_bullish = market_regime_bullish()
+        from src.analysis.shadow_signals import record_shadow
         # Find calls that don't yet have a proposal or a paper trade. Once a
         # proposal exists the call is "handled" for good (approve/reject is
         # out of this job's scope — see approval.py). Calls that fail to
@@ -222,6 +223,14 @@ def instant_emit_job(mcx_only: bool = False):
                 # (default Confirmed-only). Trade less, higher quality.
                 if call.tier_conflict not in PROPOSE_CONFLICT_BUCKETS:
                     skipped_tier += 1
+                    record_shadow(
+                        db, call_id=call.call_id, ticker=call.ticker,
+                        direction=call.direction, skip_reason="tier", price=price,
+                        stop=call.stop_loss, target=call.target_price,
+                        conflict_bucket=call.tier_conflict,
+                        conviction=call.conviction,
+                        horizon_days=call.time_horizon_days,
+                    )
                     continue
 
                 # Market-regime filter: don't propose new LONGs into a
@@ -230,6 +239,14 @@ def instant_emit_job(mcx_only: bool = False):
                 if (REGIME_FILTER_ENABLED and call.direction == "BUY"
                         and regime_bullish is False):
                     skipped_regime += 1
+                    record_shadow(
+                        db, call_id=call.call_id, ticker=call.ticker,
+                        direction=call.direction, skip_reason="regime", price=price,
+                        stop=call.stop_loss, target=call.target_price,
+                        conflict_bucket=call.tier_conflict,
+                        conviction=call.conviction,
+                        horizon_days=call.time_horizon_days,
+                    )
                     logger.info(
                         "[instant_emit] regime bearish — skipping BUY %s (%s)",
                         call.ticker, call.call_id,
@@ -874,11 +891,18 @@ def performance_report_job():
     (or lack of one) is visible without opening a shell.
     """
     from src.analysis.performance_report import build_report, render_html, render_text
+    from src.analysis.shadow_signals import resolve_pending_shadows
 
     db = SessionLocal()
     run = SchedulerJobRun(job_name="performance_report")
     db.add(run); db.commit()
     try:
+        # Resolve any ripe filtered-out signals so the report can show whether
+        # the filters are helping. Best-effort — never blocks the report.
+        try:
+            resolve_pending_shadows(db)
+        except Exception as e:
+            logger.warning("shadow resolution failed: %s", e)
         report = build_report(db)
         html = render_html(report)
         text = render_text(report)
