@@ -274,6 +274,20 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         replace_existing=True,
     )
 
+    # Weekly ledger performance & attribution scorecard — Friday 17:30 IST,
+    # after the trading week closes. Emails win-rate / expectancy / drawdown /
+    # NIFTY-benchmark attribution so the edge stays visible.
+    from src.notifier.jobs import performance_report_job
+
+    sched.add_job(
+        performance_report_job,
+        CronTrigger(day_of_week="fri", hour=17, minute=30, timezone=IST),
+        id="performance_report",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+
     # Proposal expiry — fires just after each session close (NSE 15:30, MCX
     # 23:30 IST) so pending TradeProposals nobody approved go stale rather
     # than lingering as approvable-but-mispriced entries into the next day.

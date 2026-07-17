@@ -324,6 +324,18 @@ def render_text(report: Report) -> str:
     return "\n".join(lines)
 
 
+def render_html(report: Report) -> str:
+    """Gmail-friendly HTML: the monospace text report in a <pre> block."""
+    import html as _html
+
+    body = _html.escape(render_text(report))
+    return (
+        '<div style="font-family:monospace;white-space:pre;'
+        'font-size:12px;line-height:1.4;">'
+        f"{body}</div>"
+    )
+
+
 def main() -> None:  # pragma: no cover - thin CLI wrapper
     from src.data.database import SessionLocal
 

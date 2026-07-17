@@ -737,3 +737,47 @@ def token_usage_report_job():
         run.finished_at = datetime.utcnow()
         db.commit()
         db.close()
+
+
+def performance_report_job():
+    """
+    Weekly: build the ledger performance & attribution report and email it.
+
+    Reads all closed PaperTrades, computes win-rate / expectancy / profit
+    factor / drawdown / NIFTY benchmark broken down by signal source,
+    conviction, sector, and exit reason, and mails the scorecard so the edge
+    (or lack of one) is visible without opening a shell.
+    """
+    from src.analysis.performance_report import build_report, render_html, render_text
+
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="performance_report")
+    db.add(run); db.commit()
+    try:
+        report = build_report(db)
+        html = render_html(report)
+        text = render_text(report)
+        o = report.overall
+        subject = (
+            f"[PERF] {o.n} trades | exp Rs {o.expectancy:,.0f}/trade | "
+            f"PF {o.profit_factor:.2f} | ret {o.total_return_pct:.1f}%"
+        )
+        send_html_email(subject, html, text)
+        db.add(EmailLog(
+            email_type="performance_report",
+            recipient=os.getenv("EMAIL_RECIPIENT", ""),
+            subject=subject, status="sent",
+        ))
+        run.status = "success"
+        run.summary = (
+            f"{o.n} closed trades, expectancy Rs {o.expectancy:,.0f}/trade, "
+            f"PF {o.profit_factor:.2f}"
+        )
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("performance_report fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()
