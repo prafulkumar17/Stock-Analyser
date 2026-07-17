@@ -66,6 +66,23 @@ def test_commodity_option_expires_at_mcx_close(in_memory_db):
     assert p.expires_at.hour == 18 and p.expires_at.minute == 0  # 23:30 IST == 18:00 UTC
 
 
+def test_commodity_option_infers_mcx_segment_when_omitted(in_memory_db):
+    # Regression guard: when the caller doesn't pass segment explicitly,
+    # _infer_segment must still classify a GOLDM underlying (does NOT start
+    # with "MCX") as the MCX evening session, not fall through to NSE close.
+    db = in_memory_db
+    call = _make_option_call(db, call_id="cg-infer", option_underlying="GOLDM")
+    p = create_proposal(db, call, proposed_entry_price=100.0)
+    assert p.expires_at.hour == 18 and p.expires_at.minute == 0  # 23:30 IST == 18:00 UTC
+
+
+def test_crudeoilm_option_infers_mcx_segment_when_omitted(in_memory_db):
+    db = in_memory_db
+    call = _make_option_call(db, call_id="cc-infer", option_underlying="CRUDEOILM")
+    p = create_proposal(db, call, proposed_entry_price=100.0)
+    assert p.expires_at.hour == 18 and p.expires_at.minute == 0  # 23:30 IST == 18:00 UTC
+
+
 def test_create_proposal_idempotent(in_memory_db):
     db = in_memory_db
     call = _make_call(db, call_id="c1", stop_loss=80.0, target_price=130.0)
@@ -83,3 +100,16 @@ def test_list_pending_expires_stale(in_memory_db):
     db.commit()
     assert list_pending(db) == []
     assert db.query(TradeProposal).filter_by(proposal_id=p.proposal_id).one().status == "expired"
+
+
+def test_list_pending_orders_newest_first(in_memory_db):
+    db = in_memory_db
+    older_call = _make_call(db, call_id="c-older")
+    newer_call = _make_call(db, call_id="c-newer")
+    older = create_proposal(db, older_call, proposed_entry_price=100.0, segment="NSE")
+    newer = create_proposal(db, newer_call, proposed_entry_price=100.0, segment="NSE")
+    older.created_at = datetime(2026, 1, 1, 9, 0, 0)
+    newer.created_at = datetime(2026, 1, 2, 9, 0, 0)
+    db.commit()
+    pending = list_pending(db)
+    assert [p.proposal_id for p in pending] == [newer.proposal_id, older.proposal_id]

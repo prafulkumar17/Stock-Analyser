@@ -1,5 +1,4 @@
 """TradeProposal lifecycle: create (idempotent), list-with-lazy-expire, bulk expire."""
-import logging
 from datetime import datetime, time
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -8,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from src.data.database import BrainCall, TradeProposal
 
-logger = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
 _NSE_CLOSE = time(15, 30)
 _MCX_CLOSE = time(23, 30)
