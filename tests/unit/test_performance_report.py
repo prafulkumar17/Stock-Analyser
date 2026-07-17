@@ -1,5 +1,5 @@
 """Tests for the ledger performance & attribution report."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 from src.data.database import BrainCall, PaperTrade
@@ -9,8 +9,20 @@ from src.analysis.performance_report import (
     build_report,
     compute_metrics,
     conviction_band,
+    per_trade_alpha_summary,
     render_text,
 )
+
+
+def test_per_trade_alpha_summary():
+    # trade held 5/1 -> 5/3, NIFTY 100 -> 102 (+2%); trade returned +5% -> alpha +3%.
+    t = SimpleNamespace(opened_at=datetime(2026, 5, 1),
+                        closed_at=datetime(2026, 5, 3), realized_pnl_pct=0.05)
+    nifty = {date(2026, 5, 1): 100.0, date(2026, 5, 3): 102.0}
+    s = per_trade_alpha_summary([t], nifty)
+    assert s["n"] == 1
+    assert abs(s["avg_alpha_pct"] - 3.0) < 1e-6
+    assert s["pct_beating_nifty"] == 100.0
 
 
 def _t(pnl, notional=1000.0, closed_at=None, **extra):
@@ -138,7 +150,7 @@ def test_build_report_counts_closed_only(in_memory_db):
                       status="open", notional_inr=1000, opened_at=datetime(2026, 5, 1)))
     db.commit()
 
-    report = build_report(db, benchmark_fn=None)
+    report = build_report(db, benchmark_fn=None, nifty_history_fn=None)
     assert report.overall.n == 2
     assert report.overall.total_pnl == 60
     assert report.overall.total_return_pct == 3.0  # 60 / 2000 * 100
@@ -151,7 +163,7 @@ def test_build_report_conviction_attribution(in_memory_db):
     _seed_closed_trade(db, "t1", "c1", pnl=100, notional=1000)
     _seed_closed_trade(db, "t2", "c2", pnl=-40, notional=1000)
 
-    report = build_report(db, benchmark_fn=None)
+    report = build_report(db, benchmark_fn=None, nifty_history_fn=None)
     bands = report.by["conviction band"]
     assert bands[">=0.85"].n == 1 and bands[">=0.85"].total_pnl == 100
     assert bands["0.75-0.85"].n == 1 and bands["0.75-0.85"].total_pnl == -40
@@ -162,7 +174,7 @@ def test_build_report_benchmark_and_alpha_injected(in_memory_db):
     _seed_call(db, "c1", 0.9)
     _seed_closed_trade(db, "t1", "c1", pnl=60, notional=2000)  # +3.0% return
 
-    report = build_report(db, benchmark_fn=lambda start, end: 5.0)
+    report = build_report(db, benchmark_fn=lambda start, end: 5.0, nifty_history_fn=None)
     assert report.benchmark_return_pct == 5.0
     assert report.alpha_pct == -2.0  # 3.0 - 5.0, trailing the index
     # render smoke: no crash, contains the headline metrics
@@ -171,6 +183,6 @@ def test_build_report_benchmark_and_alpha_injected(in_memory_db):
 
 
 def test_render_text_handles_no_trades(in_memory_db):
-    report = build_report(in_memory_db, benchmark_fn=None)
+    report = build_report(in_memory_db, benchmark_fn=None, nifty_history_fn=None)
     text = render_text(report)
     assert "No closed trades yet" in text

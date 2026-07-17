@@ -189,6 +189,61 @@ def risk_multiple_summary(trades) -> Optional[dict]:
     }
 
 
+def _nifty_closes_by_date(start: datetime, end: datetime) -> dict:
+    """{date -> NIFTY close} over [start, end]. Best-effort via yfinance."""
+    try:
+        import yfinance as yf
+
+        data = yf.download("^NSEI", start=start.date().isoformat(),
+                           end=end.date().isoformat(), progress=False)
+        if data is None or data.empty:
+            return {}
+        return {idx.date(): float(c)
+                for idx, c in zip(data.index, data["Close"].tolist())}
+    except Exception as e:  # pragma: no cover - network/dep dependent
+        logger.warning("[performance_report] NIFTY history fetch failed: %s", e)
+        return {}
+
+
+def _nifty_on_or_before(nifty_by_date: dict, d) -> Optional[float]:
+    if d in nifty_by_date:
+        return nifty_by_date[d]
+    earlier = [dt for dt in nifty_by_date if dt <= d]
+    return nifty_by_date[max(earlier)] if earlier else None
+
+
+def per_trade_alpha_summary(trades, nifty_by_date: dict) -> Optional[dict]:
+    """
+    Per-trade alpha = the trade's % return minus NIFTY's % move over the exact
+    same holding window. Separates skill from riding (or fighting) the market.
+    Uses daily NIFTY closes (date granularity) — fine for multi-day swing trades.
+    """
+    if not nifty_by_date:
+        return None
+    alphas = []
+    beat = 0
+    for t in trades:
+        if t.opened_at is None or t.closed_at is None:
+            continue
+        n0 = _nifty_on_or_before(nifty_by_date, t.opened_at.date())
+        n1 = _nifty_on_or_before(nifty_by_date, t.closed_at.date())
+        if not n0 or not n1 or n0 <= 0:
+            continue
+        nifty_ret = (n1 - n0) / n0 * 100
+        trade_ret = (t.realized_pnl_pct or 0.0) * 100  # realized_pnl_pct is a fraction
+        a = trade_ret - nifty_ret
+        alphas.append(a)
+        if a > 0:
+            beat += 1
+    if not alphas:
+        return None
+    return {
+        "n": len(alphas),
+        "avg_alpha_pct": sum(alphas) / len(alphas),
+        "pct_beating_nifty": beat / len(alphas) * 100,
+    }
+
+
 @dataclass
 class Report:
     generated_at: datetime
@@ -200,6 +255,7 @@ class Report:
     benchmark_return_pct: Optional[float] = None  # buy-and-hold benchmark over the window
     alpha_pct: Optional[float] = None             # strategy return - benchmark return
     risk_multiples: Optional[dict] = None         # R-multiple summary (see risk_multiple_summary)
+    per_trade_alpha: Optional[dict] = None        # avg per-trade alpha vs NIFTY over each hold
 
 
 def _nifty_buyhold_return_pct(start: datetime, end: datetime) -> Optional[float]:
@@ -237,6 +293,7 @@ def _nifty_buyhold_return_pct(start: datetime, end: datetime) -> Optional[float]
 def build_report(
     db: Session,
     benchmark_fn: Optional[Callable[[datetime, datetime], Optional[float]]] = _nifty_buyhold_return_pct,
+    nifty_history_fn: Optional[Callable[[datetime, datetime], dict]] = _nifty_closes_by_date,
 ) -> Report:
     """
     Load all closed PaperTrades and build the full attribution report.
@@ -295,6 +352,12 @@ def build_report(
             benchmark_label = "NIFTY 50 buy & hold"
             alpha_pct = overall.total_return_pct - benchmark_return_pct
 
+    per_trade_alpha = None
+    if nifty_history_fn is not None and window_start and window_end:
+        per_trade_alpha = per_trade_alpha_summary(
+            trades, nifty_history_fn(window_start, window_end)
+        )
+
     return Report(
         generated_at=datetime.utcnow(),
         window_start=window_start,
@@ -305,6 +368,7 @@ def build_report(
         benchmark_return_pct=benchmark_return_pct,
         alpha_pct=alpha_pct,
         risk_multiples=risk_multiple_summary(trades),
+        per_trade_alpha=per_trade_alpha,
     )
 
 
@@ -372,6 +436,13 @@ def render_text(report: Report) -> str:
         lines.append(f"  avg adverse run ........ {_r(rm['avg_mae_R'])}")
         lines.append(f"  winners' worst dip ..... {_r(rm['winners_avg_mae_R'])}   (deep = stops nearly stopped out winners)")
         lines.append(f"  losers' best run ....... {_r(rm['losers_avg_mfe_R'])}   (high = targets too far; gains given back)")
+
+    pa = report.per_trade_alpha
+    if pa:
+        lines.append("")
+        lines.append("PER-TRADE ALPHA  (each trade's return minus NIFTY over its own hold)")
+        lines.append(f"  avg alpha / trade ...... {pa['avg_alpha_pct']:+.2f}%   <- skill vs riding the market")
+        lines.append(f"  trades beating NIFTY ... {pa['pct_beating_nifty']:.0f}%  (of {pa['n']})")
 
     for dim, groups in report.by.items():
         lines.append("")

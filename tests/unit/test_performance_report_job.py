@@ -16,9 +16,11 @@ def test_performance_report_job_sends_email_and_records_run(in_memory_db, monkey
     sent = {}
     monkeypatch.setattr(jobs, "send_html_email",
                         lambda subject, html, text: sent.update(subject=subject, html=html))
-    # skip the network NIFTY benchmark
+    # skip the network NIFTY fetches (benchmark + per-trade history)
     monkeypatch.setattr("src.analysis.performance_report._nifty_buyhold_return_pct",
                         lambda s, e: None)
+    monkeypatch.setattr("src.analysis.performance_report._nifty_closes_by_date",
+                        lambda s, e: {})
 
     db.add(BrainCall(call_id="c1", article_id="a1", ticker="RELIANCE.NS",
                      direction="BUY", tier_depth=1, tier_conflict="Confirmed",
