@@ -2,8 +2,6 @@
 from datetime import datetime
 from unittest.mock import patch
 
-import pytest
-
 from src.brain.schemas import Article
 from src.data.database import (
     BrainCall, PaperTrade, SandboxOrder,
@@ -118,20 +116,6 @@ def test_evaluate_exit_writes_sandbox_close_when_mirror_enabled(
 from datetime import date
 
 
-@pytest.mark.xfail(
-    reason=(
-        "propose/approve refactor (Task C4, commit 6637f37): option "
-        "trade-opening moved from option_translation_job (which used to call "
-        "paper_broker.mirror_open(trade) right after open_option_trade) into "
-        "src/options/approval.py::_open_option, which never calls "
-        "mirror_open at all. Equity opens still mirror fine because "
-        "PaperTradeLedger.open_trade (src/notifier/ledger.py) calls "
-        "mirror_open internally, but the option-open path lost that call in "
-        "the move — a real production gap, not something a test-only change "
-        "can fix. Confirmed: no mirror_open call exists anywhere in "
-        "approval.py or ledger_helpers.py's open_option_trade at HEAD."
-    ),
-)
 def test_option_translation_emits_sandbox_open(in_memory_db, monkeypatch):
     """When the option translation job's proposal is approved into an option
        PaperTrade, the mirror should fire and a 'sent' SandboxOrder should land."""

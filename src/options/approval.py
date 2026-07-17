@@ -6,6 +6,7 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from src.broker import paper_broker
 from src.data.database import BrainCall, PaperTrade, TradeProposal
 from src.notifier.ledger import PaperTradeLedger
 from src.notifier.price_fetcher import get_close_price  # equity/commodity spot
@@ -47,11 +48,15 @@ def _open_option(db: Session, call: BrainCall) -> PaperTrade | None:
     stop, target = compute_option_levels(snap.premium, snap.delta, atr_pct)
     call.stop_loss, call.target_price = stop, target
     db.commit()
-    return open_option_trade(
+    trade = open_option_trade(
         db, call, premium=snap.premium,
         lot_size=call.option_lot_size or 1, lots=call.option_lots or 1,
         straddle_id=call.straddle_id, snapshot=snap,
     )
+    if trade is None:
+        return None
+    paper_broker.mirror_open(trade)
+    return trade
 
 
 def approve_proposal(db: Session, proposal_id: str) -> ApprovalResult:

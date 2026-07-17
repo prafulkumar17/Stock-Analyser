@@ -124,6 +124,43 @@ def test_approve_option_recomputes_levels_off_fresh_premium(in_memory_db, monkey
     assert trade.target_price == expected_target
 
 
+def test_approve_option_mirrors_open_to_sandbox(in_memory_db, monkeypatch):
+    """
+    Regression test for the propose->approve refactor: the old emitters
+    called paper_broker.mirror_open(trade) right after opening an option
+    PaperTrade. That call moved into approval._open_option and must still
+    fire on approve, with the trade actually returned by open_option_trade.
+    """
+    db = in_memory_db
+    call = _make_option_call(db, call_id="c-opt-mirror")
+    prop = _make_pending_proposal(db, call, asset_class="option", entry=180.0)
+
+    fresh_snap = OptionSnapshot(
+        premium=210.0,
+        underlying_spot=23150.0,
+        iv=14.5,
+        delta=0.42,
+        gamma=0.002,
+        theta=-1.1,
+        vega=3.4,
+        oi=125000.0,
+        volume=8000.0,
+        bid=209.5,
+        ask=210.5,
+    )
+    monkeypatch.setattr(approval, "get_option_snapshot", lambda *a, **k: fresh_snap)
+
+    calls = []
+    monkeypatch.setattr(approval.paper_broker, "mirror_open", lambda t: calls.append(t))
+
+    res = approval.approve_proposal(db, prop.proposal_id)
+
+    assert res.ok is True and res.trade_id
+    trade = db.query(PaperTrade).filter_by(trade_id=res.trade_id).one()
+    assert len(calls) == 1
+    assert calls[0] is trade
+
+
 def test_approve_option_rejected_when_snapshot_unavailable(in_memory_db, monkeypatch):
     """No fresh snapshot -> cannot price/open; proposal stays pending."""
     db = in_memory_db
