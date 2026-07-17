@@ -44,6 +44,16 @@ export const api = {
 
   portfolioEquityCurve: (days = 14) =>
     apiClient.get('/portfolio/equity-curve', { params: { days } }).then((r) => r.data),
+
+  proposals: () => apiClient.get('/proposals').then((r) => r.data),
+
+  proposalSlots: () => apiClient.get('/proposals/slots').then((r) => r.data),
+
+  approveProposal: (id) =>
+    apiClient.post(`/proposals/${encodeURIComponent(id)}/approve`).then((r) => r.data),
+
+  rejectProposal: (id) =>
+    apiClient.post(`/proposals/${encodeURIComponent(id)}/reject`).then((r) => r.data),
 };
 
 export const apiErrorMessage = (err) =>
