@@ -5,10 +5,11 @@ Two ways to invoke `start()`:
 - embedded_in_api=True  -> called from FastAPI startup hook (in-process)
 - embedded_in_api=False -> called from `python -m src.scheduler.worker`
 
-Both modes register the same 14 jobs (15 add_job calls including the duplicate instant_emit) — Phases 2-4b-iii+token: news_poll, proactive_scan,
+Both modes register the same 15 jobs (16 add_job calls including the duplicate instant_emit) — Phases 2-4b-iii+token+proposal-expiry: news_poll, proactive_scan,
 thesis_expiry, cache_cleanup, instant_emit, mark_to_market, daily_digest,
 thesis_reeval, option_translation, option_proactive, commodity_emit,
-commodity_proactive, mcx_universe_refresh, token_usage_report) against the same in-process BackgroundScheduler.
+commodity_proactive, mcx_universe_refresh, token_usage_report,
+proposal_expiry) against the same in-process BackgroundScheduler.
 The flag is purely for reporting via /scheduler/status.
 """
 from typing import Optional
@@ -47,7 +48,7 @@ def _seed_active_sectors_if_empty() -> None:
 
 def start(embedded_in_api: bool = True) -> BackgroundScheduler:
     """
-    Initialise and start the BackgroundScheduler with all 15 jobs.
+    Initialise and start the BackgroundScheduler with all 16 jobs.
 
     Idempotent: a second call returns the existing scheduler.
     """
@@ -268,6 +269,20 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         token_usage_report_job,
         CronTrigger(hour=21, minute=0, day_of_week="mon-fri", timezone=IST),
         id="token_usage_report",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+
+    # Proposal expiry — fires just after each session close (NSE 15:30, MCX
+    # 23:30 IST) so pending TradeProposals nobody approved go stale rather
+    # than lingering as approvable-but-mispriced entries into the next day.
+    from src.scheduler.jobs import proposal_expiry_job
+
+    sched.add_job(
+        proposal_expiry_job,
+        CronTrigger(day_of_week="mon-fri", hour="15,23", minute=35, timezone=IST),
+        id="proposal_expiry",
         coalesce=True,
         max_instances=1,
         replace_existing=True,

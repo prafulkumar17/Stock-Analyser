@@ -29,6 +29,7 @@ def test_start_returns_scheduler_with_all_jobs(monkeypatch):
         "option_translation", "option_proactive",
         "commodity_emit", "commodity_proactive",
         "mcx_universe_refresh", "token_usage_report",
+        "proposal_expiry",
     }
 
 

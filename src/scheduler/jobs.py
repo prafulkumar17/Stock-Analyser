@@ -98,6 +98,20 @@ def news_poll_job():
         db.close()
 
 
+def proposal_expiry_job():
+    """Mark pending TradeProposals past expires_at (session close) as 'expired'."""
+    from src.options.proposals import expire_stale
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="proposal_expiry"); db.add(run); db.commit()
+    try:
+        n = expire_stale(db)
+        run.status = "success"; run.summary = f"{n} proposals expired"
+    except Exception as e:
+        run.status = "error"; run.error = str(e)
+    finally:
+        run.finished_at = datetime.utcnow(); db.commit(); db.close()
+
+
 def _tickers_for_sector(sector: str) -> list[str]:
     """Return all tickers in TICKER_TO_SECTOR mapped to this sector."""
     return [t for t, s in TICKER_TO_SECTOR.items() if s == sector]
