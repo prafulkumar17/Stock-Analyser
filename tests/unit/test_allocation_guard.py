@@ -29,7 +29,7 @@ def _add_trade(db, *, asset_class: str, notional: float, status: str = "open"):
 def test_current_exposure_empty_db_returns_zeros(in_memory_db):
     from src.ledger.allocation_guard import current_exposure
     assert current_exposure(in_memory_db) == {
-        "equity": 0.0, "mf": 0.0, "option": 0.0,
+        "equity": 0.0, "option": 0.0,
     }
 
 
@@ -37,12 +37,10 @@ def test_current_exposure_sums_open_trades_per_asset_class(in_memory_db):
     from src.ledger.allocation_guard import current_exposure
     _add_trade(in_memory_db, asset_class="equity", notional=10000)
     _add_trade(in_memory_db, asset_class="equity", notional=15000)
-    _add_trade(in_memory_db, asset_class="mf", notional=10000)
     _add_trade(in_memory_db, asset_class="option", notional=2500)
     _add_trade(in_memory_db, asset_class="option", notional=5000)
     exposure = current_exposure(in_memory_db)
     assert exposure["equity"] == 25000.0
-    assert exposure["mf"] == 10000.0
     assert exposure["option"] == 7500.0
 
 
@@ -61,36 +59,36 @@ def test_current_exposure_handles_unknown_asset_class_gracefully(in_memory_db):
     _add_trade(in_memory_db, asset_class="currency", notional=999999)  # not in CAPS
     exposure = current_exposure(in_memory_db)
     assert exposure["equity"] == 5000.0
-    assert exposure == {"equity": 5000.0, "mf": 0.0, "option": 0.0}
+    assert exposure == {"equity": 5000.0, "option": 0.0}
 
 
 # --- can_open ---
 
 def test_can_open_returns_true_when_well_under_cap(in_memory_db):
     from src.ledger.allocation_guard import can_open
-    _add_trade(in_memory_db, asset_class="equity", notional=100000)  # ₹1L of ₹6L cap
+    _add_trade(in_memory_db, asset_class="equity", notional=100000)  # ₹1L of ₹7L cap
     assert can_open(in_memory_db, asset_class="equity", notional=10000) is True
 
 
 def test_can_open_returns_false_when_would_exceed_cap(in_memory_db):
     from src.ledger.allocation_guard import can_open
-    # Equity cap is 60% of ₹10L = ₹6L. Pre-fill ₹5.95L, try to add ₹10K.
-    _add_trade(in_memory_db, asset_class="equity", notional=595000)
+    # Equity cap is 70% of ₹10L = ₹7L. Pre-fill ₹6.95L, try to add ₹10K.
+    _add_trade(in_memory_db, asset_class="equity", notional=695000)
     assert can_open(in_memory_db, asset_class="equity", notional=10000) is False
 
 
 def test_can_open_returns_true_at_exact_boundary(in_memory_db):
     """exposure + notional == cap is allowed (the <= semantic)."""
     from src.ledger.allocation_guard import can_open
-    # ₹5.99L + ₹10K = ₹6L exactly == cap
-    _add_trade(in_memory_db, asset_class="equity", notional=590000)
+    # ₹6.90L + ₹10K = ₹7L exactly == cap
+    _add_trade(in_memory_db, asset_class="equity", notional=690000)
     assert can_open(in_memory_db, asset_class="equity", notional=10000) is True
 
 
 def test_can_open_returns_false_when_already_over_cap(in_memory_db):
     """Defensive: if cap was breached somehow (e.g., env reconfig), no new opens."""
     from src.ledger.allocation_guard import can_open
-    _add_trade(in_memory_db, asset_class="equity", notional=700000)  # already over ₹6L
+    _add_trade(in_memory_db, asset_class="equity", notional=800000)  # already over ₹7L
     assert can_open(in_memory_db, asset_class="equity", notional=1) is False
 
 
@@ -105,12 +103,12 @@ def test_can_open_unknown_asset_class_returns_false(in_memory_db, caplog):
 def test_check_caps_or_warn_emits_warning_on_misconfigured_pcts(caplog):
     from src.ledger.allocation_guard import _check_caps_or_warn
     with caplog.at_level(logging.WARNING):
-        _check_caps_or_warn(equity_pct=0.7, mf_pct=0.4, option_pct=0.2)  # sums to 1.3
+        _check_caps_or_warn(equity_pct=0.9, option_pct=0.4)  # sums to 1.3
     assert any("misconfigured caps" in r.message for r in caplog.records)
 
 
 def test_check_caps_or_warn_silent_when_well_formed(caplog):
     from src.ledger.allocation_guard import _check_caps_or_warn
     with caplog.at_level(logging.WARNING):
-        _check_caps_or_warn(equity_pct=0.6, mf_pct=0.2, option_pct=0.2)  # sums to 1.0
+        _check_caps_or_warn(equity_pct=0.7, option_pct=0.3)  # sums to 1.0
     assert not any("misconfigured caps" in r.message for r in caplog.records)

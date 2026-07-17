@@ -1,8 +1,8 @@
 """
 Pydantic DTOs for /portfolio/* JSON endpoints.
 
-The shapes are deliberately denormalised across the four asset classes
-(equity, option, mf, commodity) so the React frontend can render one
+The shapes are deliberately denormalised across the three asset classes
+(equity, option, commodity) so the React frontend can render one
 unified holdings table without per-row type-switching.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 
-AssetClass = Literal["equity", "option", "mf", "commodity"]
+AssetClass = Literal["equity", "option", "commodity"]
 
 
 class SummaryCards(BaseModel):
