@@ -60,6 +60,11 @@ THESIS_REEVAL_MIN_HOLD_HOURS = float(
 )
 THESIS_REEVAL_ALLOW_REVERSE = os.getenv("THESIS_REEVAL_ALLOW_REVERSE", "0") == "1"
 
+# Market-regime filter: suppress new BUY (long) proposals when NIFTY is below
+# its moving-average trend. Longs were the entire paper loss; shorts were flat.
+# SELL/REVERSE are unaffected. Fails OPEN if the regime can't be determined.
+REGIME_FILTER_ENABLED = os.getenv("ENABLE_REGIME_FILTER", "1") == "1"
+
 
 def _is_instant_criteria(call: BrainCall) -> bool:
     return ((call.asset_class or "equity") == "equity"
@@ -114,7 +119,13 @@ def instant_emit_job(mcx_only: bool = False):
     emails_sent = 0
     soft_emails_sent = 0
     skipped_no_price = 0
+    skipped_regime = 0
     try:
+        # Market regime, evaluated once per run (fail-open on None).
+        regime_bullish = None
+        if REGIME_FILTER_ENABLED:
+            from src.analysis.market_regime import market_regime_bullish
+            regime_bullish = market_regime_bullish()
         # Find calls that don't yet have a proposal or a paper trade. Once a
         # proposal exists the call is "handled" for good (approve/reject is
         # out of this job's scope — see approval.py). Calls that fail to
@@ -189,6 +200,18 @@ def instant_emit_job(mcx_only: bool = False):
                     for opp in open_to_reverse:
                         ledger.close_for_reverse(opp, current_price=price)
 
+                # Market-regime filter: don't propose new LONGs into a
+                # downtrend. Only blocks BUY; SELL/REVERSE pass. Fails open when
+                # regime is None (undeterminable).
+                if (REGIME_FILTER_ENABLED and call.direction == "BUY"
+                        and regime_bullish is False):
+                    skipped_regime += 1
+                    logger.info(
+                        "[instant_emit] regime bearish — skipping BUY %s (%s)",
+                        call.ticker, call.call_id,
+                    )
+                    continue
+
                 # Allocation-guard cap moved to approval-time (the global
                 # MAX_OPEN_TRADES cap in src/options/approval.py is now the
                 # primary gate); this job only proposes.
@@ -223,6 +246,7 @@ def instant_emit_job(mcx_only: bool = False):
 
         run.status = "success"
         run.summary = (f"{proposed_count} proposals created, "
+                       f"{skipped_regime} skipped_regime, "
                        f"{emails_sent} emails sent, "
                        f"{soft_emails_sent} soft emails sent, "
                        f"{skipped_no_price} no_price")

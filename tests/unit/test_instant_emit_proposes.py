@@ -26,6 +26,46 @@ def _seed_brain_call(db, call_id, ticker="TCS.NS", direction="BUY",
     return c
 
 
+def test_instant_emit_regime_blocks_buy_allows_sell(in_memory_db, monkeypatch, patched_llm):
+    """In a bearish regime, BUY proposals are suppressed; SELL still proposes."""
+    db = in_memory_db
+    _patch_session_local(monkeypatch, db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda t: 250.0)
+    monkeypatch.setattr("src.notifier.jobs.REGIME_FILTER_ENABLED", True)
+    # bearish regime (NIFTY below its MA)
+    monkeypatch.setattr("src.analysis.market_regime.market_regime_bullish",
+                        lambda *a, **k: False)
+    _seed_brain_call(db, call_id="buy1", ticker="RELIANCE.NS", direction="BUY",
+                     stop_loss=240.0, target_price=270.0)
+    _seed_brain_call(db, call_id="sell1", ticker="TCS.NS", direction="SELL",
+                     stop_loss=260.0, target_price=230.0)
+
+    from src.notifier.jobs import instant_emit_job
+    instant_emit_job()
+
+    assert db.query(TradeProposal).filter_by(call_id="buy1").count() == 0     # blocked
+    assert db.query(TradeProposal).filter_by(
+        call_id="sell1", status="pending").count() == 1                       # allowed
+
+
+def test_instant_emit_regime_bullish_allows_buy(in_memory_db, monkeypatch, patched_llm):
+    """In a bullish regime, BUY proposals go through as normal."""
+    db = in_memory_db
+    _patch_session_local(monkeypatch, db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda t: 250.0)
+    monkeypatch.setattr("src.notifier.jobs.REGIME_FILTER_ENABLED", True)
+    monkeypatch.setattr("src.analysis.market_regime.market_regime_bullish",
+                        lambda *a, **k: True)
+    _seed_brain_call(db, call_id="buy1", ticker="RELIANCE.NS", direction="BUY",
+                     stop_loss=240.0, target_price=270.0)
+
+    from src.notifier.jobs import instant_emit_job
+    instant_emit_job()
+
+    assert db.query(TradeProposal).filter_by(
+        call_id="buy1", status="pending").count() == 1
+
+
 def test_instant_emit_creates_proposal_not_trade(in_memory_db, monkeypatch, patched_llm):
     db = in_memory_db
     _patch_session_local(monkeypatch, db)
