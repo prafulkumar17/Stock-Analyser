@@ -76,6 +76,12 @@ PROPOSE_CONFLICT_BUCKETS = {
     if b.strip()
 }
 
+# Hands-off paper validation: when set, auto_approve_job approves pending
+# proposals into paper trades (no human clicks), still respecting the global
+# open-trade cap and every risk filter. Default OFF — the manual approval gate
+# is the norm; flip this on to accumulate a track record for the scorecard.
+AUTO_APPROVE_PROPOSALS = os.getenv("AUTO_APPROVE_PROPOSALS", "0") == "1"
+
 
 def _is_instant_criteria(call: BrainCall) -> bool:
     return ((call.asset_class or "equity") == "equity"
@@ -806,6 +812,52 @@ def token_usage_report_job():
         run.status = "error"
         run.error = str(e)
         logger.exception("token_usage_report fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()
+
+
+def auto_approve_job():
+    """
+    When AUTO_APPROVE_PROPOSALS=1, approve every pending proposal into a paper
+    trade — hands-off validation. No-op when disabled. Delegates to
+    approve_proposal, so the global MAX_OPEN_TRADES cap, fresh-price open, and
+    risk-based sizing all still apply. Stops early once the cap is full.
+    """
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="auto_approve")
+    db.add(run); db.commit()
+    approved = 0
+    cap_blocked = 0
+    failed = 0
+    try:
+        if not AUTO_APPROVE_PROPOSALS:
+            run.status = "success"
+            run.summary = "disabled (AUTO_APPROVE_PROPOSALS!=1)"
+            return
+
+        from src.options.approval import approve_proposal
+        from src.options.proposals import list_pending
+
+        for proposal in list_pending(db):
+            res = approve_proposal(db, proposal.proposal_id)
+            if res.ok:
+                approved += 1
+            elif "cap" in res.reason.lower():
+                cap_blocked += 1
+                break  # no free slots — stop for this run
+            else:
+                failed += 1
+
+        run.status = "success"
+        run.summary = (
+            f"{approved} auto-approved, {cap_blocked} cap-blocked, {failed} failed"
+        )
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("auto_approve fatal error")
     finally:
         run.finished_at = datetime.utcnow()
         db.commit()

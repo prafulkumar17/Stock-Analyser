@@ -304,6 +304,22 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         replace_existing=True,
     )
 
+    # Auto-approve pending proposals into paper trades — every 10 min Mon-Fri
+    # 09:00-23:55 IST. No-op unless AUTO_APPROVE_PROPOSALS=1; hands-off paper
+    # validation. The global open-trade cap + risk filters still apply.
+    from src.notifier.jobs import auto_approve_job
+
+    sched.add_job(
+        auto_approve_job,
+        CronTrigger(
+            day_of_week="mon-fri", hour="9-23", minute="*/10", timezone=IST,
+        ),
+        id="auto_approve",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+
     _seed_active_sectors_if_empty()
     sched.start()
     _scheduler = sched
