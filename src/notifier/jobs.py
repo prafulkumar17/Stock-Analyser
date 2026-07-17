@@ -65,6 +65,17 @@ THESIS_REEVAL_ALLOW_REVERSE = os.getenv("THESIS_REEVAL_ALLOW_REVERSE", "0") == "
 # SELL/REVERSE are unaffected. Fails OPEN if the regime can't be determined.
 REGIME_FILTER_ENABLED = os.getenv("ENABLE_REGIME_FILTER", "1") == "1"
 
+# Selectivity: only propose trades from these conflict buckets. Default is
+# Confirmed-only — in the paper history News-only and Conflicted signals were
+# ~72% of trades and net-negative. We deliberately do NOT gate on conviction:
+# the report showed higher-conviction trades did *worse* (the score is noise
+# until recalibrated), so a conviction gate would filter the wrong way.
+PROPOSE_CONFLICT_BUCKETS = {
+    b.strip()
+    for b in os.getenv("PROPOSE_CONFLICT_BUCKETS", "Confirmed").split(",")
+    if b.strip()
+}
+
 
 def _is_instant_criteria(call: BrainCall) -> bool:
     return ((call.asset_class or "equity") == "equity"
@@ -120,6 +131,7 @@ def instant_emit_job(mcx_only: bool = False):
     soft_emails_sent = 0
     skipped_no_price = 0
     skipped_regime = 0
+    skipped_tier = 0
     try:
         # Market regime, evaluated once per run (fail-open on None).
         regime_bullish = None
@@ -200,6 +212,12 @@ def instant_emit_job(mcx_only: bool = False):
                     for opp in open_to_reverse:
                         ledger.close_for_reverse(opp, current_price=price)
 
+                # Selectivity: only propose the allowed conflict buckets
+                # (default Confirmed-only). Trade less, higher quality.
+                if call.tier_conflict not in PROPOSE_CONFLICT_BUCKETS:
+                    skipped_tier += 1
+                    continue
+
                 # Market-regime filter: don't propose new LONGs into a
                 # downtrend. Only blocks BUY; SELL/REVERSE pass. Fails open when
                 # regime is None (undeterminable).
@@ -246,6 +264,7 @@ def instant_emit_job(mcx_only: bool = False):
 
         run.status = "success"
         run.summary = (f"{proposed_count} proposals created, "
+                       f"{skipped_tier} skipped_tier, "
                        f"{skipped_regime} skipped_regime, "
                        f"{emails_sent} emails sent, "
                        f"{soft_emails_sent} soft emails sent, "

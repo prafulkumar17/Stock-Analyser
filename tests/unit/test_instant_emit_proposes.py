@@ -26,6 +26,25 @@ def _seed_brain_call(db, call_id, ticker="TCS.NS", direction="BUY",
     return c
 
 
+def test_instant_emit_only_proposes_confirmed_tier(in_memory_db, monkeypatch, patched_llm):
+    """Default selectivity: Confirmed is proposed, News-only is skipped."""
+    db = in_memory_db
+    _patch_session_local(monkeypatch, db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda t: 250.0)
+    monkeypatch.setattr("src.notifier.jobs.REGIME_FILTER_ENABLED", False)  # isolate tier gate
+    _seed_brain_call(db, call_id="conf1", ticker="RELIANCE.NS", conflict="Confirmed",
+                     stop_loss=240.0, target_price=270.0)
+    _seed_brain_call(db, call_id="news1", ticker="TCS.NS", conflict="News-only",
+                     stop_loss=240.0, target_price=270.0)
+
+    from src.notifier.jobs import instant_emit_job
+    instant_emit_job()
+
+    assert db.query(TradeProposal).filter_by(
+        call_id="conf1", status="pending").count() == 1
+    assert db.query(TradeProposal).filter_by(call_id="news1").count() == 0
+
+
 def test_instant_emit_regime_blocks_buy_allows_sell(in_memory_db, monkeypatch, patched_llm):
     """In a bearish regime, BUY proposals are suppressed; SELL still proposes."""
     db = in_memory_db

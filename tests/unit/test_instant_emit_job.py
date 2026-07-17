@@ -4,10 +4,22 @@ from datetime import datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
+import pytest
+
 from src.data.database import (
     BrainCall, EmailLog, PaperTrade, SchedulerJobRun, TradeProposal,
 )
 from src.notifier.jobs import instant_emit_job
+
+
+@pytest.fixture(autouse=True)
+def _propose_all_buckets(monkeypatch):
+    # These tests exercise proposal/MCX/no-price mechanics across all conflict
+    # buckets, not the Confirmed-only selectivity gate — widen it here.
+    monkeypatch.setattr(
+        "src.notifier.jobs.PROPOSE_CONFLICT_BUCKETS",
+        {"Confirmed", "News-only", "Conflicted"},
+    )
 
 
 def _seed_call(db, call_id, tier=1, conflict="Confirmed", conviction=0.85,
