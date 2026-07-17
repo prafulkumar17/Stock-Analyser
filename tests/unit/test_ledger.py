@@ -41,12 +41,17 @@ def test_open_trade_creates_paper_trade_row(in_memory_db):
     ledger = PaperTradeLedger(in_memory_db)
     trade = ledger.open_trade(call, current_price=3800.0)
 
+    from src.notifier.ledger import _risk_based_quantity
+
     assert trade.call_id == "c1"
     assert trade.ticker == "TCS.NS"
     assert trade.direction == "BUY"
-    assert trade.notional_inr == TRADE_SIZE_INR
     assert trade.entry_price == 3800.0
-    assert trade.quantity == TRADE_SIZE_INR / 3800.0
+    # Risk-based sizing: qty derived from the (entry, stop) distance, notional
+    # is qty * entry (no longer a flat TRADE_SIZE_INR).
+    expected_qty = _risk_based_quantity(3800.0, trade.stop_loss)
+    assert trade.quantity == expected_qty
+    assert trade.notional_inr == pytest.approx(expected_qty * 3800.0, rel=1e-9)
     assert trade.tier == 1
     assert trade.conflict_bucket == "Confirmed"
     assert trade.sector == "IT"
@@ -149,8 +154,9 @@ def test_close_for_thesis_exit_uses_current_price_and_reason(in_memory_db):
     assert trade.status == "closed_thesis_exit"
     assert trade.exit_reason == "closed_thesis_exit"
     assert trade.exit_price == 3850.0
-    # BUY P&L = (3850 - 3800) * (10000 / 3800) = 131.58
-    assert trade.realized_pnl_inr == pytest.approx(131.58, rel=0.01)
+    # BUY P&L = (exit - entry) * actual (risk-based) quantity
+    assert trade.realized_pnl_inr == pytest.approx(
+        (3850.0 - 3800.0) * trade.quantity, rel=1e-6)
 
 
 def test_close_for_thesis_exit_noop_on_already_closed(in_memory_db):
@@ -177,8 +183,9 @@ def test_evaluate_exit_target_hit_for_buy(in_memory_db):
     assert trade.status == "closed_target"
     assert trade.exit_price == 3900.0  # closed AT the target, not at 3920
     assert trade.exit_reason == "closed_target"
-    # P&L = (3900 - 3800) * (10000 / 3800) = 263.16
-    assert trade.realized_pnl_inr == pytest.approx(263.16, rel=0.01)
+    # P&L = (target - entry) * actual (risk-based) quantity
+    assert trade.realized_pnl_inr == pytest.approx(
+        (3900.0 - 3800.0) * trade.quantity, rel=1e-6)
 
 
 def test_evaluate_exit_stop_hit_for_buy(in_memory_db):
