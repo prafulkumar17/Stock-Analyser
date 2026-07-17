@@ -48,6 +48,18 @@ INSTANT_EMAIL_SOFT_MIN_CONVICTION = float(
 
 LEDGER_PATH = os.getenv("LEDGER_PATH", "./ledger.xlsx")
 
+# thesis_reeval discipline (let trades breathe — see the performance report):
+# don't re-evaluate a trade until it has been held MIN_HOLD hours (avoids
+# churning positions out within the first day on intraday noise), and don't
+# auto-open the opposite trade on a REVERSE verdict — that both churns and
+# bypasses the human approval gate. When reverse is disallowed, a REVERSE
+# verdict simply exits the position; the brain can re-propose the opposite
+# side for the user to approve.
+THESIS_REEVAL_MIN_HOLD_HOURS = float(
+    os.getenv("THESIS_REEVAL_MIN_HOLD_HOURS", "24")
+)
+THESIS_REEVAL_ALLOW_REVERSE = os.getenv("THESIS_REEVAL_ALLOW_REVERSE", "0") == "1"
+
 
 def _is_instant_criteria(call: BrainCall) -> bool:
     return ((call.asset_class or "equity") == "equity"
@@ -341,6 +353,14 @@ def thesis_reeval_job():
                     skipped += 1
                     continue
 
+                # Minimum hold — let the trade breathe before re-judging it.
+                if trade.opened_at is not None and (
+                    datetime.utcnow() - trade.opened_at
+                    < timedelta(hours=THESIS_REEVAL_MIN_HOLD_HOURS)
+                ):
+                    skipped += 1
+                    continue
+
                 bc = (db.query(BrainCall)
                         .filter_by(call_id=trade.call_id).first())
                 if bc is None:
@@ -406,14 +426,24 @@ def thesis_reeval_job():
                     )
                     exited += 1
                 elif action == "REVERSE":
-                    ledger.close_for_reverse(trade, current_price=current_price)
-                    new_trade = _open_reversal_trade(
-                        db, ledger, trade, snapshot, verdict, current_price,
-                    )
-                    _send_reeval_email_safe(
-                        db, trade, verdict, action="REVERSE", new_trade=new_trade,
-                    )
-                    reversed_ct += 1
+                    if THESIS_REEVAL_ALLOW_REVERSE:
+                        ledger.close_for_reverse(trade, current_price=current_price)
+                        new_trade = _open_reversal_trade(
+                            db, ledger, trade, snapshot, verdict, current_price,
+                        )
+                        _send_reeval_email_safe(
+                            db, trade, verdict, action="REVERSE", new_trade=new_trade,
+                        )
+                        reversed_ct += 1
+                    else:
+                        # Noise-averse default: exit the position, but do NOT
+                        # auto-open the opposite side — that bypasses the human
+                        # approval gate. The brain can re-propose it to the user.
+                        ledger.close_for_thesis_exit(trade, current_price=current_price)
+                        _send_reeval_email_safe(
+                            db, trade, verdict, action="EXIT", new_trade=None,
+                        )
+                        exited += 1
                 else:
                     errored += 1
             except Exception as e:

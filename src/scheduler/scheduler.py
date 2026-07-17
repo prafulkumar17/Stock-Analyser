@@ -168,17 +168,19 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         max_instances=1,
         replace_existing=True,
     )
-    # Thesis re-evaluation — every 15 min Mon-Fri 09:00-23:55 IST. One Gemini
-    # call per open equity/MCX paper-trade against a fresh PerAssetSnapshot
-    # (4h cached). EXIT verdict auto-closes; REVERSE auto-flips into an
-    # opposite-direction trade. Same window as mark_to_market — covers NSE
-    # (09:15-15:30) and MCX evening session (till 23:30).
+    # Thesis re-evaluation — ONCE daily at 15:45 IST (after NSE close), Mon-Fri.
+    # Slowed from every-15-min to let multi-day swing trades breathe: price-based
+    # stop/target exits still fire promptly via mark_to_market (every 5 min);
+    # thesis_reeval only asks "has the fundamental story changed?", which is a
+    # daily question, not an intraday one. A MIN_HOLD guard in the job skips
+    # trades younger than THESIS_REEVAL_MIN_HOLD_HOURS, and REVERSE verdicts
+    # exit rather than auto-flipping (see jobs.py).
     sched.add_job(
         thesis_reeval_job,
         CronTrigger(
             day_of_week="mon-fri",
-            hour="9-23",
-            minute="*/15",
+            hour=15,
+            minute=45,
             timezone=IST,
         ),
         id="thesis_reeval",

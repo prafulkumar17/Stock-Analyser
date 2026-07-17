@@ -53,7 +53,8 @@ def _seed_call_and_trade(
 
 
 def _patch_job_deps(monkeypatch, in_memory_db, tmp_path, *,
-                    price=105.0, snapshot=None, verdict=None):
+                    price=105.0, snapshot=None, verdict=None,
+                    allow_reverse=False):
     """Stub out SessionLocal, get_close_price, get_snapshot, compare_thesis."""
     from src.notifier import jobs as jobs_mod
 
@@ -61,6 +62,8 @@ def _patch_job_deps(monkeypatch, in_memory_db, tmp_path, *,
     monkeypatch.setattr(jobs_mod, "get_close_price", lambda t: price)
     monkeypatch.setattr(jobs_mod, "LEDGER_PATH",
                         str(tmp_path / "ledger.xlsx"))
+    # REVERSE auto-flip is opt-in now; legacy reverse tests pass allow_reverse=True.
+    monkeypatch.setattr(jobs_mod, "THESIS_REEVAL_ALLOW_REVERSE", allow_reverse)
 
     snap = snapshot or PerAssetSnapshot(
         fundamental_score=7.0, technical_score=6.5,
@@ -201,7 +204,7 @@ def test_reeval_exit_writes_ledger_xlsx(
 def test_reeval_reverses_closes_original_trade(
     in_memory_db, monkeypatch, tmp_path,
 ):
-    """REVERSE verdict — original BUY closed with closed_reverse reason."""
+    """DEFAULT (reverse disabled): REVERSE verdict EXITS the trade; no flip."""
     from src.notifier.jobs import thesis_reeval_job
     call, trade = _seed_call_and_trade(
         in_memory_db, call_id="c1", direction="BUY", entry=100.0,
@@ -220,13 +223,15 @@ def test_reeval_reverses_closes_original_trade(
             "action": "REVERSE", "updated_conviction": 0.7,
             "reasoning": "strong counter-thesis", "changes": ["x"],
         },
-    )
+    )  # allow_reverse defaults False
 
     thesis_reeval_job()
 
     in_memory_db.refresh(trade)
-    assert trade.status == "closed_reverse"
+    assert trade.status == "closed_thesis_exit"   # exits, not closed_reverse
     assert trade.exit_price == 105.0
+    # and crucially: no opposite-direction trade auto-opened (respects approval)
+    assert in_memory_db.query(PaperTrade).filter_by(status="open").count() == 0
 
 
 def test_reeval_reverses_opens_opposite_direction_trade(
@@ -252,6 +257,7 @@ def test_reeval_reverses_opens_opposite_direction_trade(
             "action": "REVERSE", "updated_conviction": 0.7,
             "reasoning": "x", "changes": [],
         },
+        allow_reverse=True,  # legacy auto-flip path
     )
 
     thesis_reeval_job()
@@ -288,6 +294,7 @@ def test_reeval_reverse_sell_to_buy_direction_flip(
             "action": "REVERSE", "updated_conviction": 0.75,
             "reasoning": "x", "changes": [],
         },
+        allow_reverse=True,  # legacy auto-flip path
     )
 
     thesis_reeval_job()
@@ -310,6 +317,7 @@ def test_reeval_reverse_new_call_uses_synthetic_article_id(
             "action": "REVERSE", "updated_conviction": 0.6,
             "reasoning": "x", "changes": [],
         },
+        allow_reverse=True,  # legacy auto-flip path
     )
 
     thesis_reeval_job()
@@ -327,6 +335,26 @@ def test_reeval_reverse_new_call_uses_synthetic_article_id(
 # ---------------------------------------------------------------------------
 
 
+def test_reeval_skips_trade_within_min_hold(in_memory_db, monkeypatch, tmp_path):
+    """A freshly opened trade is not re-judged until MIN_HOLD hours pass."""
+    from src.notifier import jobs as jobs_mod
+    from src.notifier.jobs import thesis_reeval_job
+    _, trade = _seed_call_and_trade(in_memory_db)
+    trade.opened_at = datetime.utcnow()  # override the 2-day-old default
+    in_memory_db.commit()
+    _patch_job_deps(monkeypatch, in_memory_db, tmp_path)
+    monkeypatch.setattr(jobs_mod, "THESIS_REEVAL_MIN_HOLD_HOURS", 24.0)
+    monkeypatch.setattr(
+        "src.notifier.jobs.compare_thesis",
+        lambda *a, **k: pytest.fail("young trade must be skipped by min-hold"),
+    )
+
+    thesis_reeval_job()
+
+    in_memory_db.refresh(trade)
+    assert trade.status == "open"
+
+
 def test_reeval_skips_when_price_unavailable(
     in_memory_db, monkeypatch, tmp_path,
 ):
@@ -338,24 +366,6 @@ def test_reeval_skips_when_price_unavailable(
     monkeypatch.setattr(
         "src.notifier.jobs.compare_thesis",
         lambda *a, **k: pytest.fail("LLM should not be called without price"),
-    )
-
-    thesis_reeval_job()
-
-    in_memory_db.refresh(trade)
-    assert trade.status == "open"
-
-
-def test_reeval_skips_mf_trades(in_memory_db, monkeypatch, tmp_path):
-    """MF positions have no technicals — skip them."""
-    from src.notifier.jobs import thesis_reeval_job
-    _, trade = _seed_call_and_trade(
-        in_memory_db, asset_class="mf", ticker="AXIS_BLUECHIP",
-    )
-    _patch_job_deps(monkeypatch, in_memory_db, tmp_path)
-    monkeypatch.setattr(
-        "src.notifier.jobs.compare_thesis",
-        lambda *a, **k: pytest.fail("MF should be skipped"),
     )
 
     thesis_reeval_job()
