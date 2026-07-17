@@ -270,6 +270,11 @@ class PaperTrade(Base):
     unrealized_pnl_inr = Column(Float, nullable=True)
     last_marked_at = Column(DateTime, nullable=True)
     current_price = Column(Float, nullable=True)
+    # Excursion tracking (updated every mark) — best/worst unrealized P&L the
+    # trade reached while open. Feeds R-multiple analysis: was the stop too
+    # tight (deep MAE then recovery) / target too far (high MFE then reversal)?
+    mfe_inr = Column(Float, nullable=True)   # max favorable excursion (INR)
+    mae_inr = Column(Float, nullable=True)   # max adverse excursion (INR, <= 0)
 
     # Phase 4a — asset class + MF metadata
     asset_class = Column(String, default="equity", index=True)
@@ -442,6 +447,8 @@ def _additive_sqlite_migration():
         ("paper_trades", "current_delta", "FLOAT"),
         ("paper_trades", "current_theta", "FLOAT"),
         ("paper_trades", "current_underlying_spot", "FLOAT"),
+        ("paper_trades", "mfe_inr", "FLOAT"),
+        ("paper_trades", "mae_inr", "FLOAT"),
     ]
     with engine.begin() as conn:
         for table, col, ddl in additive:

@@ -143,6 +143,52 @@ def conviction_band(conviction: Optional[float]) -> str:
     return ">=0.85"
 
 
+def risk_multiple_summary(trades) -> Optional[dict]:
+    """
+    Express outcomes in R (multiples of rupees risked at entry = |entry-stop|*qty).
+
+    Expectancy-in-R is the cleanest edge metric. MFE/MAE-in-R reveal whether
+    exits are calibrated: winners with deep adverse excursion mean stops nearly
+    stopped them out (too tight); losers with high favorable excursion mean the
+    target was too far and gains were given back. Trades with no stop or no
+    recorded excursion are skipped.
+    """
+    realized, mfes, maes = [], [], []
+    winners_mae, losers_mfe = [], []
+    for t in trades:
+        entry, stop, qty = t.entry_price, t.stop_loss, t.quantity
+        if entry is None or stop is None or qty is None:
+            continue
+        risk = abs(entry - stop) * qty
+        if risk <= 0:
+            continue
+        r = (t.realized_pnl_inr or 0.0) / risk
+        realized.append(r)
+        won = (t.realized_pnl_inr or 0.0) > 0
+        if t.mfe_inr is not None:
+            mfes.append(t.mfe_inr / risk)
+            if not won:
+                losers_mfe.append(t.mfe_inr / risk)
+        if t.mae_inr is not None:
+            maes.append(t.mae_inr / risk)
+            if won:
+                winners_mae.append(t.mae_inr / risk)
+    if not realized:
+        return None
+
+    def _avg(xs):
+        return sum(xs) / len(xs) if xs else None
+
+    return {
+        "n": len(realized),
+        "expectancy_R": _avg(realized),
+        "avg_mfe_R": _avg(mfes),
+        "avg_mae_R": _avg(maes),
+        "winners_avg_mae_R": _avg(winners_mae),
+        "losers_avg_mfe_R": _avg(losers_mfe),
+    }
+
+
 @dataclass
 class Report:
     generated_at: datetime
@@ -153,6 +199,7 @@ class Report:
     benchmark_label: Optional[str] = None
     benchmark_return_pct: Optional[float] = None  # buy-and-hold benchmark over the window
     alpha_pct: Optional[float] = None             # strategy return - benchmark return
+    risk_multiples: Optional[dict] = None         # R-multiple summary (see risk_multiple_summary)
 
 
 def _nifty_buyhold_return_pct(start: datetime, end: datetime) -> Optional[float]:
@@ -257,6 +304,7 @@ def build_report(
         benchmark_label=benchmark_label,
         benchmark_return_pct=benchmark_return_pct,
         alpha_pct=alpha_pct,
+        risk_multiples=risk_multiple_summary(trades),
     )
 
 
@@ -312,6 +360,18 @@ def render_text(report: Report) -> str:
         lines.append(f"  {report.benchmark_label} ... {report.benchmark_return_pct:.1f}%")
         verdict = "BEATING" if (report.alpha_pct or 0) > 0 else "TRAILING"
         lines.append(f"  strategy alpha ......... {report.alpha_pct:+.1f}%   ({verdict} the index)")
+
+    rm = report.risk_multiples
+    if rm:
+        def _r(x):
+            return f"{x:+.2f}R" if x is not None else "  n/a"
+        lines.append("")
+        lines.append("RISK MULTIPLES  (R = rupees risked at entry = |entry-stop| x qty)")
+        lines.append(f"  expectancy ............. {_r(rm['expectancy_R'])} / trade   <- edge in R; must be > 0")
+        lines.append(f"  avg favorable run ...... {_r(rm['avg_mfe_R'])}")
+        lines.append(f"  avg adverse run ........ {_r(rm['avg_mae_R'])}")
+        lines.append(f"  winners' worst dip ..... {_r(rm['winners_avg_mae_R'])}   (deep = stops nearly stopped out winners)")
+        lines.append(f"  losers' best run ....... {_r(rm['losers_avg_mfe_R'])}   (high = targets too far; gains given back)")
 
     for dim, groups in report.by.items():
         lines.append("")

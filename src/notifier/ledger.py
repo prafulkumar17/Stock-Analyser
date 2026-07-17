@@ -230,6 +230,10 @@ class PaperTradeLedger:
         if trade.status != "open":
             return False
 
+        # Track excursion on every observed price (before exit checks) so MFE/MAE
+        # includes the tick that triggers the exit.
+        self._update_excursion(trade, current_price)
+
         # 1. Target hit (close AT target — optimistic execution per spec)
         if trade.target_price is not None:
             if (trade.direction == "BUY" and current_price >= trade.target_price) or \
@@ -278,6 +282,15 @@ class PaperTradeLedger:
         if direction == "BUY":
             return (exit_p - entry) * qty
         return (entry - exit_p) * qty  # SELL or REVERSE
+
+    def _update_excursion(self, trade: PaperTrade, current_price: float) -> None:
+        """Update max favorable / adverse excursion from the current price."""
+        pnl = self._pnl_inr(trade.direction, trade.entry_price,
+                            current_price, trade.quantity)
+        if trade.mfe_inr is None or pnl > trade.mfe_inr:
+            trade.mfe_inr = pnl
+        if trade.mae_inr is None or pnl < trade.mae_inr:
+            trade.mae_inr = pnl
 
     def _close(self, trade: PaperTrade, exit_price: float, reason: str) -> None:
         pnl = self._pnl_inr(trade.direction, trade.entry_price, exit_price,
