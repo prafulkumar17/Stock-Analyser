@@ -306,6 +306,27 @@ class PaperTrade(Base):
     current_underlying_spot = Column(Float, nullable=True)
 
 
+class TradeProposal(Base):
+    """Propose->approve->open flow — one row per candidate trade awaiting a decision."""
+    __tablename__ = "trade_proposals"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    proposal_id = Column(String, unique=True, nullable=False, index=True)
+    call_id = Column(String, ForeignKey("brain_calls.call_id"), unique=True, nullable=False)
+    asset_class = Column(String, nullable=False)
+    ticker = Column(String, nullable=False)
+    direction = Column(String, nullable=False)
+    proposed_entry_price = Column(Float, nullable=False)
+    proposed_stop = Column(Float, nullable=True)
+    proposed_target = Column(Float, nullable=True)
+    instrument_summary = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="pending", index=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    expires_at = Column(DateTime, nullable=False)
+    decided_at = Column(DateTime, nullable=True)
+    resulting_trade_id = Column(String, ForeignKey("paper_trades.trade_id"), nullable=True)
+
+
 class TokenUsageLog(Base):
     """One row per LLM API call — token counts + cost for the day-end report."""
     __tablename__ = "token_usage_log"
