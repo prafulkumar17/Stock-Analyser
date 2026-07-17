@@ -32,6 +32,19 @@ logger = logging.getLogger(__name__)
 OPTION_STOP_RATIO = 0.5      # Exit when premium drops to 50% of entry
 OPTION_TARGET_RATIO = 2.0    # Exit when premium doubles
 
+
+def options_enabled() -> bool:
+    """
+    Master switch for opening option positions. Default OFF.
+
+    Buying naked options was the single largest source of paper losses (a 0.5x
+    stop books a 50% loss on any adverse move, and option notional dwarfs
+    equity), so option opening is disabled unless ENABLE_OPTION_TRADES=1.
+    All option opens funnel through open_option_trade, so gating it here is
+    authoritative regardless of what gets proposed.
+    """
+    return os.getenv("ENABLE_OPTION_TRADES", "0") == "1"
+
 # Lots per option emission. Default 1 preserves existing test expectations;
 # bump via .env (OPTION_LOTS_PER_TRADE=2) to scale option notional uniformly
 # across all 4 option emitters (translation, proactive, commodity_emit,
@@ -63,6 +76,13 @@ def open_option_trade(
     existing = db.query(PaperTrade).filter_by(call_id=call.call_id).first()
     if existing is not None:
         return existing
+
+    if not options_enabled():
+        logger.info(
+            "[options] ENABLE_OPTION_TRADES!=1 — refusing to open option %s/%s",
+            call.ticker, call.call_id,
+        )
+        return None
 
     try:
         validate_exit_levels(call.stop_loss, call.target_price)

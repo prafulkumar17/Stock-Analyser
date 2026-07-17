@@ -8,9 +8,16 @@ still work — but production paths always pass one.
 from datetime import date, datetime, timedelta
 from uuid import uuid4
 
+import pytest
+
 from src.data.database import BrainCall, PaperTrade
 from src.options.chain_fetcher import OptionSnapshot
 from src.options.ledger_helpers import open_option_trade
+
+
+@pytest.fixture(autouse=True)
+def _enable_option_trades(monkeypatch):
+    monkeypatch.setenv("ENABLE_OPTION_TRADES", "1")
 
 
 def _seed_option_call(db, *, call_id="c1"):

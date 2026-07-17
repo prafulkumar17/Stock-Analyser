@@ -6,6 +6,12 @@ import pytest
 
 from src.data.database import BrainCall, PaperTrade
 from src.notifier import trade_guard
+
+
+@pytest.fixture(autouse=True)
+def _enable_option_trades(monkeypatch):
+    # These tests exercise the option-OPEN path, gated behind ENABLE_OPTION_TRADES.
+    monkeypatch.setenv("ENABLE_OPTION_TRADES", "1")
 from src.options.ledger_helpers import (
     open_option_trade, evaluate_exit_option,
     OPTION_STOP_RATIO, OPTION_TARGET_RATIO,
@@ -76,6 +82,18 @@ def test_open_option_trade_persists_stop_loss_and_target(in_memory_db):
     assert trade is not None
     assert trade.stop_loss == 72.65
     assert trade.target_price == 290.60
+
+
+def test_open_option_trade_refused_when_options_disabled(in_memory_db, monkeypatch):
+    """Master switch OFF: no option position opens regardless of a valid call."""
+    monkeypatch.setenv("ENABLE_OPTION_TRADES", "0")  # overrides the autouse enable
+    call = _seed_call(in_memory_db, stop_loss=72.65, target_price=290.60)
+    trade = open_option_trade(
+        in_memory_db, call,
+        premium=145.30, lot_size=50, lots=1, straddle_id=None,
+    )
+    assert trade is None
+    assert in_memory_db.query(PaperTrade).count() == 0
 
 
 def test_open_option_trade_creates_trade(in_memory_db):

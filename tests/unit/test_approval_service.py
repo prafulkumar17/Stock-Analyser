@@ -2,11 +2,19 @@ from datetime import date
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import pytest
+
 import src.options.approval as approval
 from src.data.database import BrainCall, PaperTrade
 from src.options.chain_fetcher import OptionSnapshot
 from src.options.levels import compute_option_levels, default_atr_pct_for_underlying
 from src.options.proposals import create_proposal
+
+
+@pytest.fixture(autouse=True)
+def _enable_option_trades(monkeypatch):
+    # The option approval tests need option opening enabled.
+    monkeypatch.setenv("ENABLE_OPTION_TRADES", "1")
 
 IST = ZoneInfo("Asia/Kolkata")
 
