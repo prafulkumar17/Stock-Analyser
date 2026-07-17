@@ -116,7 +116,12 @@ def test_open_option_trade_idempotent_on_call_id(in_memory_db):
 
 
 def test_evaluate_exit_target_hit(in_memory_db):
-    call = _seed_call(in_memory_db)
+    # Stored levels here are set equal to the entry×ratio band (entry=100 →
+    # stop=50, target=200) purely so this test keeps exercising target-hit
+    # trigger mechanics; open_option_trade rejects None stop/target via
+    # trade_guard, so the levels can't be null here (see the fallback test
+    # below for the null-levels case).
+    call = _seed_call(in_memory_db, stop_loss=50.0, target_price=200.0)
     trade = open_option_trade(in_memory_db, call,
                                premium=100.0, lot_size=50, lots=1)
     # Premium doubled → target hit
@@ -128,7 +133,7 @@ def test_evaluate_exit_target_hit(in_memory_db):
 
 
 def test_evaluate_exit_stop_hit(in_memory_db):
-    call = _seed_call(in_memory_db)
+    call = _seed_call(in_memory_db, stop_loss=50.0, target_price=200.0)
     trade = open_option_trade(in_memory_db, call,
                                premium=100.0, lot_size=50, lots=1)
     # Premium halved → stop hit
@@ -143,7 +148,7 @@ def test_evaluate_exit_stop_hit(in_memory_db):
 def test_evaluate_exit_time_expired(in_memory_db):
     """Position closes on expiry-day-minus-1 at current premium."""
     expiry = date.today() + timedelta(days=1)  # tomorrow → today is expiry-1
-    call = _seed_call(in_memory_db, expiry=expiry)
+    call = _seed_call(in_memory_db, expiry=expiry, stop_loss=50.0, target_price=200.0)
     trade = open_option_trade(in_memory_db, call,
                                premium=100.0, lot_size=50, lots=1)
     closed = evaluate_exit_option(in_memory_db, trade, current_premium=85.0)
@@ -155,7 +160,7 @@ def test_evaluate_exit_time_expired(in_memory_db):
 
 def test_evaluate_exit_no_trigger_marks_unrealized(in_memory_db):
     expiry = date.today() + timedelta(days=10)  # comfortable buffer
-    call = _seed_call(in_memory_db, expiry=expiry)
+    call = _seed_call(in_memory_db, expiry=expiry, stop_loss=50.0, target_price=200.0)
     trade = open_option_trade(in_memory_db, call,
                                premium=100.0, lot_size=50, lots=1)
     # Modest move neither hits stop nor target
@@ -164,3 +169,70 @@ def test_evaluate_exit_no_trigger_marks_unrealized(in_memory_db):
     assert trade.status == "open"
     assert trade.current_price == 120.0
     assert trade.unrealized_pnl_inr == pytest.approx((120.0 - 100.0) * 50)
+
+
+def _make_option_call(db, **kwargs):
+    """Thin alias over `_seed_call` for readability at option-exit call sites."""
+    return _seed_call(db, **kwargs)
+
+
+def _make_open_option_trade(db, entry, stop_loss, target_price, expiry=None):
+    """
+    Construct an open option PaperTrade directly (bypassing open_option_trade's
+    trade_guard, which rejects None stop/target). Used to exercise the ratio
+    fallback branch of evaluate_exit_option when stored levels are null.
+    """
+    if expiry is None:
+        expiry = date.today() + timedelta(days=10)
+    call_id = f"c-open-{uuid4().hex}"
+    _seed_call(db, call_id=call_id, expiry=expiry,
+               stop_loss=stop_loss, target_price=target_price)
+    trade = PaperTrade(
+        trade_id=uuid4().hex, call_id=call_id,
+        ticker=f"NIFTY-23000-CE-{expiry.isoformat()}", direction="BUY",
+        sector="IT", tier=1, conflict_bucket="Confirmed",
+        generated_by="option_translation",
+        notional_inr=entry * 50, entry_price=entry, quantity=50.0,
+        stop_loss=stop_loss, target_price=target_price, time_horizon_days=10,
+        expires_at=datetime.combine(expiry - timedelta(days=1), datetime.min.time()),
+        opened_at=datetime.utcnow(), status="open",
+        current_price=entry, unrealized_pnl_inr=0.0,
+        asset_class="option",
+        option_underlying="NIFTY", option_type="CE",
+        option_strike=23000.0, option_expiry=expiry,
+        option_lot_size=50, option_lots=1,
+    )
+    db.add(trade); db.commit()
+    return trade
+
+
+def test_exit_uses_stored_target_not_ratio(in_memory_db):
+    db = in_memory_db
+    call = _make_option_call(db, stop_loss=80.0, target_price=130.0)  # entry set below
+    trade = open_option_trade(db, call, premium=100.0, lot_size=50, lots=1)
+    # Stored target 130 (< 2x=200). Ratio logic would NOT close at 135; stored must.
+    closed = evaluate_exit_option(db, trade, current_premium=135.0)
+    assert closed is True
+    assert trade.status == "closed_target"
+    assert trade.exit_price == 130.0
+
+
+def test_exit_uses_stored_stop_not_ratio(in_memory_db):
+    db = in_memory_db
+    call = _make_option_call(db, stop_loss=90.0, target_price=140.0)
+    trade = open_option_trade(db, call, premium=100.0, lot_size=50, lots=1)
+    # Stored stop 90 (> 0.5x=50). Ratio logic would NOT close at 88; stored must.
+    closed = evaluate_exit_option(db, trade, current_premium=88.0)
+    assert closed is True
+    assert trade.status == "closed_stop"
+    assert trade.exit_price == 90.0
+
+
+def test_exit_falls_back_to_ratio_when_levels_missing(in_memory_db):
+    db = in_memory_db
+    call = _make_option_call(db, stop_loss=None, target_price=None)
+    # open_option_trade rejects None levels via trade_guard, so construct a trade
+    # with null levels directly to exercise the fallback branch.
+    trade = _make_open_option_trade(db, entry=100.0, stop_loss=None, target_price=None)
+    assert evaluate_exit_option(db, trade, current_premium=205.0) is True
+    assert trade.exit_price == 200.0  # 2.0x fallback

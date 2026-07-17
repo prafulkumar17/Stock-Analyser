@@ -162,8 +162,15 @@ def evaluate_exit_option(
         return False
 
     entry = trade.entry_price
-    target_price = entry * OPTION_TARGET_RATIO
-    stop_price = entry * OPTION_STOP_RATIO
+    # Prefer the stored expected-exit levels (Greek-aware, set at open by
+    # compute_option_levels). Fall back to the flat ratio band only when a
+    # level is missing — mirrors the equity path in ledger.evaluate_exit.
+    target_price = (trade.target_price
+                    if trade.target_price is not None
+                    else entry * OPTION_TARGET_RATIO)
+    stop_price = (trade.stop_loss
+                  if trade.stop_loss is not None
+                  else entry * OPTION_STOP_RATIO)
 
     # 1. Target hit (premium has at least doubled)
     if current_premium >= target_price:
