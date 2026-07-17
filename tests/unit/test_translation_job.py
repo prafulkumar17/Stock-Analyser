@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from src.data.database import BrainCall, PaperTrade, SchedulerJobRun
+from src.data.database import BrainCall, PaperTrade, SchedulerJobRun, TradeProposal
 from src.options.chain_fetcher import OptionSnapshot
 from src.options.translation_job import option_translation_job
 
@@ -64,8 +64,16 @@ def test_translation_emits_option_for_high_conviction_equity(
     assert oc.option_strike == 23050  # ATM rounded from 23042.50 → 23050
     assert oc.generated_by == "option_translation"
 
-    trades = in_memory_db.query(PaperTrade).filter_by(asset_class="option").all()
-    assert len(trades) == 1
+    # Emits a pending proposal, not an open trade — approval opens it later.
+    proposals = in_memory_db.query(TradeProposal).filter_by(call_id=oc.call_id).all()
+    assert len(proposals) == 1
+    prop = proposals[0]
+    assert prop.status == "pending"
+    assert prop.proposed_entry_price == 145.30
+    assert prop.instrument_summary == "NIFTY 23050.0 CE 08-May"
+    # segment="NSE" was passed explicitly -> expires at 15:30 IST == 10:00 UTC
+    assert prop.expires_at.hour == 10 and prop.expires_at.minute == 0
+    assert in_memory_db.query(PaperTrade).filter_by(asset_class="option").count() == 0
 
 
 def test_translation_skips_low_conviction(in_memory_db, monkeypatch):

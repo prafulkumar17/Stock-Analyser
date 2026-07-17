@@ -15,7 +15,7 @@ from src.brain.position_analyser import compare_thesis
 from src.brain.rate_limiter import BrainRateLimitedError
 from src.data.database import (
     BrainCall, EmailLog, PaperTrade, SessionLocal, SchedulerJobRun,
-    TokenUsageLog,
+    TokenUsageLog, TradeProposal,
 )
 from src.notifier.email_sender import send_html_email, send_email_with_attachment
 from src.notifier.token_usage_report_writer import write_token_usage_report
@@ -23,13 +23,13 @@ from src.notifier.email_templates import (
     render_instant_call_email, render_daily_digest_email,
     render_thesis_reeval_email,
 )
-from src.ledger.allocation_guard import can_open
-from src.notifier.ledger import PaperTradeLedger, TRADE_SIZE_INR
+from src.notifier.ledger import PaperTradeLedger
 from src.notifier.ledger_writer import write_ledger_workbook
 from src.notifier.price_fetcher import get_close_price
 from src.notifier.trade_guard import flush_rejections
 from src.options.chain_fetcher import get_option_premium, get_option_snapshot
 from src.options.ledger_helpers import evaluate_exit_option
+from src.options.proposals import create_proposal
 
 
 logger = logging.getLogger(__name__)
@@ -82,15 +82,15 @@ def _already_soft_emailed(db, call_id: str) -> bool:
 
 def instant_emit_job(mcx_only: bool = False):
     """
-    For new BrainCalls without a corresponding PaperTrade:
+    For new BrainCalls without a pending proposal or an open trade:
       1. Fetch current price for the ticker
-      2. Open a paper-trade
+      2. Create a pending TradeProposal (approval, not this job, opens the trade)
       3. If the call is REVERSE, close any open opposite-direction trade on the ticker
       4. If the call meets instant criteria, send instant email + log it
 
     When mcx_only=True, restrict the candidate set to MCX_* tickers only.
     Wired up as a second cron (`instant_emit_mcx`) covering 16-23 IST so the
-    MCX evening session gets trade-opens and soft-notify emails without
+    MCX evening session gets proposal creation and soft-notify emails without
     extending equity processing past NSE close.
     """
     db = SessionLocal()
@@ -98,22 +98,21 @@ def instant_emit_job(mcx_only: bool = False):
         job_name="instant_emit_mcx" if mcx_only else "instant_emit")
     db.add(run); db.commit()
 
-    opened = 0
+    proposed_count = 0
     emails_sent = 0
     soft_emails_sent = 0
-    skipped_cap = 0
     skipped_no_price = 0
-    rejected_no_levels = 0
     try:
-        # Find calls that don't yet have a paper_trade.
-        # NOTE: outerjoin (not "since last run"): cap-blocked calls remain
-        # eligible across runs and naturally retry once headroom frees up
-        # (Phase 4c). Don't optimize this to a timestamp filter without
-        # also handling the cap-freed-resume case explicitly.
-        q = (db.query(BrainCall)
-               .outerjoin(PaperTrade,
-                          BrainCall.call_id == PaperTrade.call_id)
-               .filter(PaperTrade.trade_id.is_(None)))
+        # Find calls that don't yet have a proposal or a paper trade. Once a
+        # proposal exists the call is "handled" for good (approve/reject is
+        # out of this job's scope — see approval.py). Calls that fail to
+        # price (skipped_no_price) stay unhandled and naturally retry next run.
+        handled_call_ids = {
+            r[0] for r in db.query(TradeProposal.call_id).all()
+        } | {
+            r[0] for r in db.query(PaperTrade.call_id).all()
+        }
+        q = db.query(BrainCall).filter(~BrainCall.call_id.in_(handled_call_ids or [""]))
         if mcx_only:
             # `_` is SQL LIKE's single-char wildcard, so a naive 'MCX_%' pattern
             # would also match the equity ticker MCX.NS (Multi Commodity Exchange
@@ -178,19 +177,12 @@ def instant_emit_job(mcx_only: bool = False):
                     for opp in open_to_reverse:
                         ledger.close_for_reverse(opp, current_price=price)
 
-                # Allocation guard — equity sized at TRADE_SIZE_INR fixed
-                if not can_open(db, asset_class=call.asset_class or "equity", notional=TRADE_SIZE_INR):
-                    skipped_cap += 1
-                    logger.info(
-                        "[instant_emit] equity cap exceeded; skipping call %s",
-                        call.call_id,
-                    )
-                    continue
-
-                if ledger.open_trade(call, current_price=price) is None:
-                    rejected_no_levels += 1
-                    continue
-                opened += 1
+                # Allocation-guard cap moved to approval-time (the global
+                # MAX_OPEN_TRADES cap in src/options/approval.py is now the
+                # primary gate); this job only proposes.
+                proposed = create_proposal(db, call, proposed_entry_price=price)
+                if proposed is not None:
+                    proposed_count += 1
 
                 # Instant email if criteria met
                 if _is_instant_criteria(call) and not _already_emailed(db, call.call_id):
@@ -218,12 +210,10 @@ def instant_emit_job(mcx_only: bool = False):
                 logger.exception(f"instant_emit per-call failure {call.call_id}: {e}")
 
         run.status = "success"
-        run.summary = (f"{opened} trades opened, "
+        run.summary = (f"{proposed_count} proposals created, "
                        f"{emails_sent} emails sent, "
                        f"{soft_emails_sent} soft emails sent, "
-                       f"{skipped_cap} cap_exceeded, "
-                       f"{skipped_no_price} no_price, "
-                       f"{rejected_no_levels} rejected_no_levels")
+                       f"{skipped_no_price} no_price")
     except Exception as e:
         run.status = "error"
         run.error = str(e)

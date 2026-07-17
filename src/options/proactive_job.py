@@ -1,9 +1,10 @@
 """
 option_proactive_job — first Monday of each month, 09:30 IST.
 
-Opens an ATM straddle (CE + PE) on NIFTY and another on BankNIFTY for the
-current month's monthly expiry. Each straddle = 2 PaperTrades sharing a
-common straddle_id.
+Proposes an ATM straddle (CE + PE) on NIFTY and another on BankNIFTY for the
+current month's monthly expiry. Each straddle = 2 pending TradeProposals
+sharing a common straddle_id; approval (src/options/approval.py) is what
+actually opens a leg as a PaperTrade.
 """
 import logging
 import time
@@ -12,17 +13,17 @@ from typing import Optional
 from uuid import uuid4
 
 from src.data.database import (
-    BrainCall, PaperTrade, SessionLocal, SchedulerJobRun,
+    BrainCall, PaperTrade, SessionLocal, SchedulerJobRun, TradeProposal,
 )
 from src.options.chain_fetcher import (
     get_underlying_spot, get_option_premium, get_available_expiries,
     get_option_snapshot, OptionSnapshot,
 )
 from src.options.strike_picker import pick_atm_strike
-from src.options.ledger_helpers import open_option_trade, OPTION_LOTS_PER_TRADE
+from src.options.ledger_helpers import OPTION_LOTS_PER_TRADE
 from src.options.levels import compute_option_levels, default_atr_pct_for_underlying
+from src.options.proposals import create_proposal
 from src.ledger.allocation_guard import can_open
-from src.broker import paper_broker
 from src.notifier.trade_guard import flush_rejections
 
 
@@ -55,10 +56,29 @@ def _monthly_expiry(underlying: str, today: date) -> Optional[date]:
 
 
 def _has_open_option(db, underlying, strike, expiry, option_type) -> bool:
-    return db.query(PaperTrade).filter_by(
+    """True if this exact contract already has an open trade OR a pending
+    proposal awaiting approval — either way a duplicate leg would be redundant.
+
+    Proposals no longer auto-open a PaperTrade (Task C4), so the open-trade
+    check alone would let the same leg get re-proposed on every re-run until
+    someone approves/rejects it; the pending-proposal check restores the
+    original cooldown/dedup guarantee.
+    """
+    if db.query(PaperTrade).filter_by(
         option_underlying=underlying, option_strike=strike,
         option_expiry=expiry, option_type=option_type,
         status="open",
+    ).first() is not None:
+        return True
+    pending_ids = [c[0] for c in db.query(BrainCall.call_id).filter_by(
+        option_underlying=underlying, option_strike=strike,
+        option_expiry=expiry, option_type=option_type, asset_class="option",
+    ).all()]
+    if not pending_ids:
+        return False
+    return db.query(TradeProposal).filter(
+        TradeProposal.call_id.in_(pending_ids),
+        TradeProposal.status == "pending",
     ).first() is not None
 
 
@@ -68,7 +88,11 @@ def _lot_size_for(underlying: str) -> int:
 
 def _emit_leg(db, *, underlying, strike, expiry, option_type, premium,
               straddle_id, snapshot: OptionSnapshot = None) -> None:
-    """Create BrainCall + PaperTrade for one leg of a straddle (atomic)."""
+    """Create BrainCall + TradeProposal for one leg of a straddle (atomic).
+
+    Approval (src/options/approval.py) is what actually opens the trade,
+    at a fresh premium — not this job.
+    """
     synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
                     f"{expiry.isoformat()}")
     lot_size = _lot_size_for(underlying)
@@ -106,21 +130,18 @@ def _emit_leg(db, *, underlying, strike, expiry, option_type, premium,
     )
     db.add(bc)
     try:
-        # open_option_trade calls db.commit() internally, which atomically
-        # commits BOTH the BrainCall add and the PaperTrade insert.
-        trade = open_option_trade(db, bc, premium=premium, lot_size=lot_size,
-                                  lots=OPTION_LOTS_PER_TRADE, straddle_id=straddle_id,
-                                  snapshot=snapshot)
-        if trade is None:
-            return
-        paper_broker.mirror_open(trade)
+        # create_proposal commits internally, atomically committing BOTH the
+        # BrainCall add and the TradeProposal insert.
+        summary = f"{underlying} {strike} {option_type} {expiry:%d-%b}"
+        create_proposal(db, bc, proposed_entry_price=premium,
+                        instrument_summary=summary, segment="NSE")
     except Exception:
         db.rollback()
         raise
 
 
 def option_proactive_job():
-    """Open monthly ATM straddles on NIFTY and BankNIFTY."""
+    """Propose monthly ATM straddles on NIFTY and BankNIFTY."""
     db = SessionLocal()
     run = SchedulerJobRun(job_name="option_proactive")
     db.add(run); db.commit()

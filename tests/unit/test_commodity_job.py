@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 
 from src.data.database import (
-    BrainCall, PaperTrade, SchedulerJobRun,
+    BrainCall, PaperTrade, SchedulerJobRun, TradeProposal,
 )
 from src.options.chain_fetcher import OptionSnapshot
 
@@ -71,7 +71,7 @@ def test_commodity_specs_lookup():
     assert COMMODITY_SPECS["MCX_CRUDEOIL"]["strike_interval"] == 10
 
 
-def test_emit_happy_path_creates_braincall_and_papertrade(in_memory_db):
+def test_emit_happy_path_creates_braincall_and_proposal(in_memory_db):
     from src.options import commodity_job
 
     seed = _seed_commodity_call(in_memory_db, ticker="MCX_GOLD",
@@ -97,12 +97,17 @@ def test_emit_happy_path_creates_braincall_and_papertrade(in_memory_db):
     assert oc.option_lots == 1
     assert oc.article_id == f"option-commodity-{seed.call_id}"
 
-    # One PaperTrade created
-    trades = in_memory_db.query(PaperTrade).filter_by(
-        asset_class="option").all()
-    assert len(trades) == 1
-    assert trades[0].quantity == 100   # lot_size × lots
-    assert trades[0].entry_price == 120.0
+    # A pending proposal is created, not an open trade — approval opens it
+    # later, at a fresh premium, expiring at the MCX evening close (23:30 IST).
+    assert in_memory_db.query(PaperTrade).filter_by(asset_class="option").count() == 0
+    proposals = in_memory_db.query(TradeProposal).filter_by(call_id=oc.call_id).all()
+    assert len(proposals) == 1
+    prop = proposals[0]
+    assert prop.status == "pending"
+    assert prop.proposed_entry_price == 120.0
+    assert prop.instrument_summary == "MCX_GOLDM 65000.0 CE 05-May"
+    # segment="MCX" was passed explicitly -> expires at 23:30 IST == 18:00 UTC
+    assert prop.expires_at.hour == 18 and prop.expires_at.minute == 0
 
 
 def test_emit_sell_call_becomes_pe(in_memory_db):
@@ -244,21 +249,21 @@ def test_emit_one_bad_call_doesnt_kill_run(in_memory_db):
     assert option_calls[0].option_underlying == "MCX_CRUDEOILM"
 
 
-def test_emit_atomic_rollback_on_open_trade_failure(in_memory_db):
-    """If open_option_trade raises, the BrainCall add is rolled back too."""
+def test_emit_atomic_rollback_on_proposal_failure(in_memory_db):
+    """If create_proposal raises, the BrainCall add is rolled back too."""
     from src.options import commodity_job
 
     _seed_commodity_call(in_memory_db, ticker="MCX_GOLD")
 
     def boom(*args, **kwargs):
-        raise RuntimeError("trade insert failed")
+        raise RuntimeError("proposal insert failed")
 
     with patch.object(commodity_job, "SessionLocal", return_value=in_memory_db), \
          patch("src.options.commodity_job.get_underlying_spot", return_value=65000.0), \
          patch("src.options.commodity_job.pick_expiry",
                return_value=date(2026, 5, 5)), \
          patch("src.options.commodity_job.get_option_snapshot", return_value=_snap(120.0)), \
-         patch("src.options.commodity_job.open_option_trade", side_effect=boom):
+         patch("src.options.commodity_job.create_proposal", side_effect=boom):
         commodity_job.commodity_option_emit_job()
 
     # No ghost BrainCall
@@ -411,19 +416,33 @@ def test_commodity_proactive_skips_when_option_cap_exceeded(in_memory_db, monkey
     assert "0 legs" in (last_run.summary or "")
 
 
-def test_commodity_proactive_half_straddle_when_only_first_leg_fits(in_memory_db, monkeypatch):
-    """First leg fits under cap, second leg breaches — exactly 1 leg should open per commodity."""
+def test_commodity_proactive_both_legs_proposed_when_cap_has_room_for_only_one(
+    in_memory_db, monkeypatch,
+):
+    """Both legs get PROPOSED even though only one leg's worth of notional
+    cap headroom remains.
+
+    Previously (pre-C4) this scenario opened exactly 1 leg: the first leg's
+    `open_option_trade` call added its notional to `current_exposure`
+    immediately, so the second leg's `can_open` check saw the (now full)
+    cap and was skipped. Under propose->approve, `_emit_proactive_leg` only
+    creates a TradeProposal — no PaperTrade, no notional added to
+    `current_exposure` — so the second leg's `can_open` check still sees
+    the SAME pre-fill exposure as the first leg and also passes. The global
+    MAX_OPEN_TRADES count cap (src/options/approval.py) is what actually
+    stops over-approving once slots run out.
+    """
     from src.options import commodity_job
     from src.ledger.allocation_guard import CAPS
     from datetime import date
 
-    # Pre-fill exposure so EXACTLY ONE Goldm leg fits (premium=120, lot=100 → notional=12000)
-    # Cap = 200,000. Pre-fill with 200,000 - 12,000 = 188,000. First leg fits (188K + 12K = 200K).
-    # Second leg would push to 212K, breaching cap.
+    # Pre-fill exposure so exactly one Goldm leg's worth of headroom remains
+    # (premium=120, lot=100, lots=OPTION_LOTS_PER_TRADE → notional per leg).
+    leg_notional = 120 * 100 * commodity_job.OPTION_LOTS_PER_TRADE
     in_memory_db.add(PaperTrade(
         trade_id=uuid4().hex, call_id=uuid4().hex, ticker="PRE-OPT",
-        direction="BUY", notional_inr=CAPS["option"] - 12000, entry_price=100.0,
-        quantity=(CAPS["option"] - 12000) / 100.0, status="open", asset_class="option",
+        direction="BUY", notional_inr=CAPS["option"] - leg_notional, entry_price=100.0,
+        quantity=(CAPS["option"] - leg_notional) / 100.0, status="open", asset_class="option",
         option_underlying="MCX_GOLDM", option_strike=60000.0,  # different strike → cooldown ok
         option_expiry=date(2026, 5, 5), option_type="CE",
     ))
@@ -440,16 +459,16 @@ def test_commodity_proactive_half_straddle_when_only_first_leg_fits(in_memory_db
          patch("src.options.commodity_job.get_option_snapshot", return_value=_snap(120.0)):
         commodity_job.commodity_proactive_job()
 
-    # Exactly 1 proactive leg opens (the first iteration); the second is cap-blocked
     proactive_calls = in_memory_db.query(BrainCall).filter_by(
         generated_by="commodity_proactive").all()
-    assert len(proactive_calls) == 1, (
-        f"expected exactly 1 leg (half-straddle), got {len(proactive_calls)} "
-        f"with types {[c.option_type for c in proactive_calls]}"
+    assert len(proactive_calls) == 2, (
+        f"expected both legs proposed (cap only blocks realized/open exposure), "
+        f"got {len(proactive_calls)} with types {[c.option_type for c in proactive_calls]}"
     )
+    assert in_memory_db.query(PaperTrade).filter_by(
+        asset_class="option", generated_by="commodity_proactive").count() == 0
 
     last_run = (in_memory_db.query(SchedulerJobRun)
                 .filter_by(job_name="commodity_proactive")
                 .order_by(SchedulerJobRun.started_at.desc()).first())
-    # Summary should report 1 leg for Goldm (the first iteration that fit)
-    assert "1 legs" in (last_run.summary or "")
+    assert "2 legs" in (last_run.summary or "")
