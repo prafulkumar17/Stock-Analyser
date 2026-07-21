@@ -1,5 +1,5 @@
 """
-openpyxl writer for the 4-sheet paper-trade ledger workbook.
+openpyxl writer for the 5-sheet paper-trade ledger workbook.
 
 Atomic write: writes to <path>.tmp first, then os.replace() to <path>.
 This means the file is never half-written even if Excel has it open.
@@ -9,6 +9,7 @@ Sheets, in tab order:
 2. Closed Positions     — one row per closed trade
 3. Per-Cell Summary     — 9 cells of (tier × conflict) grid + ALL
 4. Daily Equity Curve   — one row per day
+5. Options              — one row per option trade
 """
 import os
 from datetime import datetime, date, timedelta
@@ -47,12 +48,6 @@ EQUITY_HEADERS = [
     "cumulative_return", "drawdown_from_peak",
 ]
 
-MF_HEADERS = [
-    "trade_id", "scheme_code", "scheme_name", "category", "sector",
-    "picked_at", "sharpe_at_pick", "entry_nav", "current_nav", "units",
-    "status", "days_held", "pnl_pct", "pnl_inr", "exit_nav",
-]
-
 OPTION_HEADERS = [
     "trade_id", "straddle_id", "underlying", "strike", "expiry", "option_type",
     "direction", "source", "sector",
@@ -86,7 +81,6 @@ def write_ledger_workbook(db: Session, path: str) -> None:
     _write_closed_sheet(wb, db)
     _write_per_cell_sheet(wb, db)
     _write_equity_sheet(wb, db)
-    _write_mf_sheet(wb, db)
     _write_options_sheet(wb, db)         # NEW
 
     tmp = path + ".tmp"
@@ -292,36 +286,6 @@ def _write_equity_sheet(wb: Workbook, db: Session) -> None:
         prev_equity = equity
         cur = cur + timedelta(days=1)
         row += 1
-
-
-def _write_mf_sheet(wb: Workbook, db: Session) -> None:
-    ws = wb.create_sheet("MF Picks")
-    for col, h in enumerate(MF_HEADERS, 1):
-        ws.cell(row=1, column=col, value=h).font = BOLD
-
-    rows = (db.query(PaperTrade)
-              .filter(PaperTrade.asset_class == "mf")
-              .order_by(desc(PaperTrade.opened_at))
-              .all())
-
-    now = datetime.utcnow()
-    for i, t in enumerate(rows, 2):
-        days_held = (now - t.opened_at).days if t.opened_at else 0
-        if t.status != "open":
-            pnl_inr = t.realized_pnl_inr
-            pnl_pct = t.realized_pnl_pct
-        else:
-            pnl_inr = t.unrealized_pnl_inr
-            pnl_pct = ((t.unrealized_pnl_inr or 0.0) / t.notional_inr
-                       if t.notional_inr else 0.0)
-        values = [
-            t.trade_id[:8], t.mf_scheme_code, t.mf_scheme_name,
-            t.mf_category, t.sector, t.opened_at, t.sharpe_at_pick,
-            t.entry_price, t.current_price, t.quantity,
-            t.status, days_held, pnl_pct, pnl_inr, t.exit_price,
-        ]
-        for col, v in enumerate(values, 1):
-            ws.cell(row=i, column=col, value=v)
 
 
 def _write_options_sheet(wb: Workbook, db: Session) -> None:

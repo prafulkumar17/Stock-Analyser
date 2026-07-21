@@ -13,7 +13,7 @@ def stop_scheduler_after_test():
     stop()
 
 
-def test_start_returns_scheduler_with_13_jobs(monkeypatch):
+def test_start_returns_scheduler_with_all_jobs(monkeypatch):
     # Patch seed_active_sectors_if_empty to avoid needing the real DB
     monkeypatch.setattr(
         "src.scheduler.scheduler._seed_active_sectors_if_empty",
@@ -24,11 +24,12 @@ def test_start_returns_scheduler_with_13_jobs(monkeypatch):
     job_ids = {j.id for j in sched.get_jobs()}
     assert job_ids == {
         "news_poll", "proactive_scan", "thesis_expiry", "cache_cleanup",
-        "instant_emit", "mark_to_market", "daily_digest",
-        "mf_scan",
+        "instant_emit", "instant_emit_mcx",
+        "mark_to_market", "daily_digest", "thesis_reeval",
         "option_translation", "option_proactive",
         "commodity_emit", "commodity_proactive",
-        "mcx_universe_refresh",
+        "mcx_universe_refresh", "token_usage_report",
+        "proposal_expiry", "performance_report", "auto_approve",
     }
 
 

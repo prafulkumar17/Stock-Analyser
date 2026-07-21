@@ -1,12 +1,11 @@
 """
 Portfolio service — turns ledger.xlsx into JSON DTOs.
 
-The ledger workbook has six sheets. Three are read here:
+The ledger workbook has several sheets. These are read here:
   - Open Positions: equity + commodity (commodity is detected by
     ticker.startswith("MCX_") because the writer puts asset_class="equity"
     for MCX rows today). One row per equity/commodity paper trade.
   - Options:       options book. status="open" means active.
-  - MF Picks:      mutual fund picks. status="open" means active.
   - Closed Positions: realized equity/commodity trades.
   - Daily Equity Curve: end-of-day snapshots, last row = latest.
 
@@ -135,8 +134,6 @@ def _asset_class_of(row: dict) -> AssetClass:
         return "commodity"
     if ac == "option":
         return "option"
-    if ac == "mf":
-        return "mf"
     return "equity"
 
 
@@ -218,43 +215,6 @@ def _holding_from_option(row: dict) -> Holding:
         instrument_sub=instrument_sub,
         direction=_s(row.get("direction")),
         quantity=qty_total,
-        entry_price=entry,
-        current_price=ltp,
-        invested_inr=invested,
-        current_value_inr=current_value,
-        pnl_inr=pnl_inr,
-        pnl_pct=pnl_pct,
-        days_open=_i(row.get("days_held")),
-        sector=_s(row.get("sector")),
-        opened_at=_dt(row.get("picked_at")),
-    )
-
-
-def _holding_from_mf(row: dict) -> Holding:
-    scheme = row.get("scheme_name") or row.get("scheme_code") or ""
-    sub_parts = []
-    if row.get("category"):
-        sub_parts.append(str(row["category"]))
-    sharpe = row.get("sharpe_at_pick")
-    if sharpe is not None:
-        sub_parts.append(f"Sharpe {_f(sharpe):.2f}")
-    instrument_sub = " · ".join(sub_parts) or None
-
-    units = _f(row.get("units"))
-    entry = _f(row.get("entry_nav"))
-    ltp = _f(row.get("current_nav")) or entry
-    invested = units * entry
-    pnl_inr = _f(row.get("pnl_inr"))
-    current_value = invested + pnl_inr
-    pnl_pct = _f(row.get("pnl_pct"))
-
-    return Holding(
-        trade_id=str(row.get("trade_id") or ""),
-        asset_class="mf",
-        instrument=str(scheme),
-        instrument_sub=instrument_sub,
-        direction=None,
-        quantity=units,
         entry_price=entry,
         current_price=ltp,
         invested_inr=invested,
@@ -373,7 +333,7 @@ def _summary_from(
 # --------------------------------------------------------------------------- #
 
 def load_holdings_snapshot(path: Optional[str] = None) -> Optional[HoldingsSnapshot]:
-    """Load summary cards + every open holding from all four asset classes.
+    """Load summary cards + every open holding across asset classes.
 
     Returns None if the ledger file doesn't exist.
     """
@@ -382,20 +342,18 @@ def load_holdings_snapshot(path: Optional[str] = None) -> Optional[HoldingsSnaps
     if sheets is None:
         return None
 
-    # Open Positions shadows option / mf rows that are also recorded on their
-    # dedicated sheets — filter those out here so we don't double-count.
+    # Open Positions shadows option rows that are also recorded on their
+    # dedicated sheet — filter those out here so we don't double-count.
     open_rows = [
         r for r in sheets.get("Open Positions", [])
-        if r.get("asset_class") not in ("option", "mf")
+        if r.get("asset_class") != "option"
     ]
     option_rows = [r for r in sheets.get("Options", []) if r.get("status") == "open"]
-    mf_rows = [r for r in sheets.get("MF Picks", []) if r.get("status") == "open"]
     equity_curve = sheets.get("Daily Equity Curve", [])
 
     holdings: list[Holding] = []
     holdings.extend(_holding_from_open(r) for r in open_rows)
     holdings.extend(_holding_from_option(r) for r in option_rows)
-    holdings.extend(_holding_from_mf(r) for r in mf_rows)
 
     summary = _summary_from(holdings, equity_curve)
     return HoldingsSnapshot(

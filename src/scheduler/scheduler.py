@@ -5,10 +5,11 @@ Two ways to invoke `start()`:
 - embedded_in_api=True  -> called from FastAPI startup hook (in-process)
 - embedded_in_api=False -> called from `python -m src.scheduler.worker`
 
-Both modes register the same 14 jobs (Phases 2-4b-iii+token: news_poll, proactive_scan,
+Both modes register the same 15 jobs (16 add_job calls including the duplicate instant_emit) — Phases 2-4b-iii+token+proposal-expiry: news_poll, proactive_scan,
 thesis_expiry, cache_cleanup, instant_emit, mark_to_market, daily_digest,
-mf_scan, option_translation, option_proactive, commodity_emit,
-commodity_proactive, mcx_universe_refresh, token_usage_report) against the same in-process BackgroundScheduler.
+thesis_reeval, option_translation, option_proactive, commodity_emit,
+commodity_proactive, mcx_universe_refresh, token_usage_report,
+proposal_expiry) against the same in-process BackgroundScheduler.
 The flag is purely for reporting via /scheduler/status.
 """
 from typing import Optional
@@ -47,7 +48,7 @@ def _seed_active_sectors_if_empty() -> None:
 
 def start(embedded_in_api: bool = True) -> BackgroundScheduler:
     """
-    Initialise and start the BackgroundScheduler with all 14 jobs.
+    Initialise and start the BackgroundScheduler with all 16 jobs.
 
     Idempotent: a second call returns the existing scheduler.
     """
@@ -100,6 +101,7 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
     # Phase 3 jobs
     from src.notifier.jobs import (
         instant_emit_job, mark_to_market_job, daily_digest_job,
+        thesis_reeval_job,
     )
 
     # Market-hours gate: instant_emit opens paper trades and sends actionable
@@ -166,14 +168,22 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         max_instances=1,
         replace_existing=True,
     )
-
-    # Phase 4a job
-    from src.mf.job import mf_scan_job
-
+    # Thesis re-evaluation — ONCE daily at 15:45 IST (after NSE close), Mon-Fri.
+    # Slowed from every-15-min to let multi-day swing trades breathe: price-based
+    # stop/target exits still fire promptly via mark_to_market (every 5 min);
+    # thesis_reeval only asks "has the fundamental story changed?", which is a
+    # daily question, not an intraday one. A MIN_HOLD guard in the job skips
+    # trades younger than THESIS_REEVAL_MIN_HOLD_HOURS, and REVERSE verdicts
+    # exit rather than auto-flipping (see jobs.py).
     sched.add_job(
-        mf_scan_job,
-        CronTrigger(day_of_week="fri", hour=16, minute=0, timezone=IST),
-        id="mf_scan",
+        thesis_reeval_job,
+        CronTrigger(
+            day_of_week="mon-fri",
+            hour=15,
+            minute=45,
+            timezone=IST,
+        ),
+        id="thesis_reeval",
         coalesce=True,
         max_instances=1,
         replace_existing=True,
@@ -261,6 +271,50 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         token_usage_report_job,
         CronTrigger(hour=21, minute=0, day_of_week="mon-fri", timezone=IST),
         id="token_usage_report",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+
+    # Weekly ledger performance & attribution scorecard — Friday 17:30 IST,
+    # after the trading week closes. Emails win-rate / expectancy / drawdown /
+    # NIFTY-benchmark attribution so the edge stays visible.
+    from src.notifier.jobs import performance_report_job
+
+    sched.add_job(
+        performance_report_job,
+        CronTrigger(day_of_week="fri", hour=17, minute=30, timezone=IST),
+        id="performance_report",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+
+    # Proposal expiry — fires just after each session close (NSE 15:30, MCX
+    # 23:30 IST) so pending TradeProposals nobody approved go stale rather
+    # than lingering as approvable-but-mispriced entries into the next day.
+    from src.scheduler.jobs import proposal_expiry_job
+
+    sched.add_job(
+        proposal_expiry_job,
+        CronTrigger(day_of_week="mon-fri", hour="15,23", minute=35, timezone=IST),
+        id="proposal_expiry",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+
+    # Auto-approve pending proposals into paper trades — every 10 min Mon-Fri
+    # 09:00-23:55 IST. No-op unless AUTO_APPROVE_PROPOSALS=1; hands-off paper
+    # validation. The global open-trade cap + risk filters still apply.
+    from src.notifier.jobs import auto_approve_job
+
+    sched.add_job(
+        auto_approve_job,
+        CronTrigger(
+            day_of_week="mon-fri", hour="9-23", minute="*/10", timezone=IST,
+        ),
+        id="auto_approve",
         coalesce=True,
         max_instances=1,
         replace_existing=True,

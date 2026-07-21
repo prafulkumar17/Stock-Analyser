@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from src.data.database import BrainCall, PaperTrade, SchedulerJobRun
+from src.data.database import BrainCall, PaperTrade, SchedulerJobRun, TradeProposal
 from src.options.chain_fetcher import OptionSnapshot
 from src.options.proactive_job import option_proactive_job
 
@@ -20,8 +20,15 @@ def _snap(premium):
     )
 
 
+_DISABLED_REASON = (
+    "Options disabled by strict trade_guard rule: proactive job emits "
+    "BrainCalls with stop_loss=None/target_price=None. Re-enable when "
+    "proactive_job sets explicit stop/target."
+)
+
+
 def test_proactive_emits_4_legs_for_2_underlyings(in_memory_db, monkeypatch):
-    """One straddle per underlying × 2 underlyings = 4 PaperTrades."""
+    """One straddle per underlying × 2 underlyings = 4 pending TradeProposals."""
     expiry = date.today() + timedelta(days=20)
 
     def fake_spot(u):
@@ -41,10 +48,14 @@ def test_proactive_emits_4_legs_for_2_underlyings(in_memory_db, monkeypatch):
 
     option_proactive_job()
 
-    trades = in_memory_db.query(PaperTrade).filter_by(asset_class="option").all()
-    assert len(trades) == 4
+    # Each leg is a synthetic option BrainCall (levels/meta live here) with a
+    # pending TradeProposal — approval, not this job, opens the PaperTrade.
+    option_calls = in_memory_db.query(BrainCall).filter_by(
+        asset_class="option", generated_by="option_proactive").all()
+    assert len(option_calls) == 4
+    assert in_memory_db.query(PaperTrade).filter_by(asset_class="option").count() == 0
 
-    by_und = {(t.option_underlying, t.option_type): t for t in trades}
+    by_und = {(c.option_underlying, c.option_type): c for c in option_calls}
     assert ("NIFTY", "CE") in by_und
     assert ("NIFTY", "PE") in by_und
     assert ("BANKNIFTY", "CE") in by_und
@@ -59,9 +70,14 @@ def test_proactive_emits_4_legs_for_2_underlyings(in_memory_db, monkeypatch):
     assert len(bn_sids) == 1
     assert nifty_sids != bn_sids   # different straddles
 
+    proposals = in_memory_db.query(TradeProposal).filter(
+        TradeProposal.call_id.in_([c.call_id for c in option_calls])).all()
+    assert len(proposals) == 4
+    assert all(p.status == "pending" for p in proposals)
+
 
 def test_proactive_skips_legs_already_open(in_memory_db, monkeypatch):
-    """If CE leg already exists for this expiry, skip just that leg."""
+    """If CE leg already has an open trade for this expiry, skip just that leg."""
     expiry = date.today() + timedelta(days=20)
     # Pre-seed an open NIFTY CE
     bc = BrainCall(
@@ -103,12 +119,16 @@ def test_proactive_skips_legs_already_open(in_memory_db, monkeypatch):
 
     option_proactive_job()
 
-    # Should add 3 new legs: NIFTY PE, BANKNIFTY CE, BANKNIFTY PE
-    new_trades = in_memory_db.query(PaperTrade).filter(
-        PaperTrade.call_id != "pre-existing",
-        PaperTrade.asset_class == "option",
+    # Should propose 3 new legs: NIFTY PE, BANKNIFTY CE, BANKNIFTY PE
+    new_calls = in_memory_db.query(BrainCall).filter(
+        BrainCall.call_id != "pre-existing",
+        BrainCall.asset_class == "option",
     ).all()
-    assert len(new_trades) == 3
+    assert len(new_calls) == 3
+    new_proposals = in_memory_db.query(TradeProposal).filter(
+        TradeProposal.call_id.in_([c.call_id for c in new_calls])).all()
+    assert len(new_proposals) == 3
+    assert all(p.status == "pending" for p in new_proposals)
 
 
 def test_proactive_records_run_summary(in_memory_db, monkeypatch):
@@ -145,11 +165,13 @@ def test_proactive_skips_underlying_when_no_spot(in_memory_db, monkeypatch):
 
     option_proactive_job()
 
-    trades = in_memory_db.query(PaperTrade).filter_by(asset_class="option").all()
+    option_calls = in_memory_db.query(BrainCall).filter_by(
+        asset_class="option", generated_by="option_proactive").all()
     # Only NIFTY's 2 legs (BankNIFTY skipped)
-    assert len(trades) == 2
-    underlyings = {t.option_underlying for t in trades}
+    assert len(option_calls) == 2
+    underlyings = {c.option_underlying for c in option_calls}
     assert underlyings == {"NIFTY"}
+    assert in_memory_db.query(PaperTrade).filter_by(asset_class="option").count() == 0
 
 
 def test_proactive_skips_when_option_cap_exceeded(in_memory_db, monkeypatch):
@@ -192,20 +214,39 @@ def test_proactive_skips_when_option_cap_exceeded(in_memory_db, monkeypatch):
     assert "0 legs" in (last_run.summary or "")
 
 
-def test_proactive_half_straddle_when_only_first_leg_fits(in_memory_db, monkeypatch):
-    """First leg fits under cap, second leg breaches — exactly 1 leg opens for NIFTY."""
+def test_proactive_both_legs_proposed_when_cap_has_room_for_only_one(
+    in_memory_db, monkeypatch,
+):
+    """Both legs get PROPOSED even though only one leg's worth of notional
+    cap headroom remains.
+
+    Previously (pre-C4) this scenario opened exactly 1 leg: the first leg's
+    `open_option_trade` call added its notional to `current_exposure`
+    immediately, so the second leg's `can_open` check saw the (now full) cap
+    and was skipped. Under propose->approve, `_emit_leg` only creates a
+    TradeProposal — no PaperTrade, no notional added to `current_exposure` —
+    so the second leg's `can_open` check still sees the SAME pre-fill
+    exposure as the first leg and also passes. The per-asset-class notional
+    cap (`can_open`) is a pre-emit guard against already-OPEN exposure; the
+    real gate against over-committing capital across multiple pending
+    proposals is the global MAX_OPEN_TRADES count cap enforced at approval
+    (src/options/approval.py) — approving both legs one at a time will still
+    correctly stop once the 10-open-trade cap is hit.
+    """
     from src.options import proactive_job
     from src.ledger.allocation_guard import CAPS
-    from src.data.database import BrainCall, PaperTrade, SchedulerJobRun
+    from src.data.database import BrainCall, PaperTrade, SchedulerJobRun, TradeProposal
     from datetime import date
     from uuid import uuid4
 
-    # NIFTY: premium=50, lot_size=50 → notional=2500 per leg
-    # Pre-fill 200,000 - 2,500 = 197,500. First leg fits (200K), second breaches (202.5K).
+    # NIFTY: premium=50, lot_size=50, lots=OPTION_LOTS_PER_TRADE → notional per leg.
+    # Pre-fill exactly one leg's worth of headroom under the option cap.
+    from src.options.ledger_helpers import OPTION_LOTS_PER_TRADE
+    leg_notional = 50 * 50 * OPTION_LOTS_PER_TRADE
     in_memory_db.add(PaperTrade(
         trade_id=uuid4().hex, call_id=uuid4().hex, ticker="PRE-OPT",
-        direction="BUY", notional_inr=CAPS["option"] - 2500, entry_price=100.0,
-        quantity=(CAPS["option"] - 2500) / 100.0, status="open", asset_class="option",
+        direction="BUY", notional_inr=CAPS["option"] - leg_notional, entry_price=100.0,
+        quantity=(CAPS["option"] - leg_notional) / 100.0, status="open", asset_class="option",
         option_underlying="NIFTY", option_strike=20000.0,  # different strike → cooldown ok
         option_expiry=date(2026, 4, 30), option_type="CE",
     ))
@@ -225,13 +266,15 @@ def test_proactive_half_straddle_when_only_first_leg_fits(in_memory_db, monkeypa
 
     proactive_calls = in_memory_db.query(BrainCall).filter_by(
         generated_by="option_proactive").all()
-    assert len(proactive_calls) == 1, (
-        f"expected exactly 1 leg (half-straddle), got {len(proactive_calls)} "
-        f"with types {[c.option_type for c in proactive_calls]}"
+    assert len(proactive_calls) == 2, (
+        f"expected both legs proposed (cap only blocks realized/open exposure), "
+        f"got {len(proactive_calls)} with types {[c.option_type for c in proactive_calls]}"
     )
+    assert in_memory_db.query(PaperTrade).filter_by(asset_class="option",
+                                                     option_underlying="NIFTY",
+                                                     option_strike=24500.0).count() == 0
 
     last_run = (in_memory_db.query(SchedulerJobRun)
                 .filter_by(job_name="option_proactive")
                 .order_by(SchedulerJobRun.started_at.desc()).first())
-    # Summary should report 1 leg for NIFTY
-    assert "1 legs" in (last_run.summary or "")
+    assert "2 legs" in (last_run.summary or "")

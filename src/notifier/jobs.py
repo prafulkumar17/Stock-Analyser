@@ -7,24 +7,29 @@ poison the whole run.
 """
 import logging
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from uuid import uuid4
 
+from src.brain.per_asset_validator import get_snapshot
+from src.brain.position_analyser import compare_thesis
+from src.brain.rate_limiter import BrainRateLimitedError
 from src.data.database import (
     BrainCall, EmailLog, PaperTrade, SessionLocal, SchedulerJobRun,
-    TokenUsageLog,
+    TokenUsageLog, TradeProposal,
 )
 from src.notifier.email_sender import send_html_email, send_email_with_attachment
 from src.notifier.token_usage_report_writer import write_token_usage_report
 from src.notifier.email_templates import (
     render_instant_call_email, render_daily_digest_email,
+    render_thesis_reeval_email,
 )
-from src.ledger.allocation_guard import can_open
-from src.notifier.ledger import PaperTradeLedger, TRADE_SIZE_INR
+from src.notifier.ledger import PaperTradeLedger
 from src.notifier.ledger_writer import write_ledger_workbook
-from src.mf.nav_fetcher import get_nav
 from src.notifier.price_fetcher import get_close_price
+from src.notifier.trade_guard import flush_rejections
 from src.options.chain_fetcher import get_option_premium, get_option_snapshot
 from src.options.ledger_helpers import evaluate_exit_option
+from src.options.proposals import create_proposal
 
 
 logger = logging.getLogger(__name__)
@@ -42,6 +47,40 @@ INSTANT_EMAIL_SOFT_MIN_CONVICTION = float(
 )
 
 LEDGER_PATH = os.getenv("LEDGER_PATH", "./ledger.xlsx")
+
+# thesis_reeval discipline (let trades breathe — see the performance report):
+# don't re-evaluate a trade until it has been held MIN_HOLD hours (avoids
+# churning positions out within the first day on intraday noise), and don't
+# auto-open the opposite trade on a REVERSE verdict — that both churns and
+# bypasses the human approval gate. When reverse is disallowed, a REVERSE
+# verdict simply exits the position; the brain can re-propose the opposite
+# side for the user to approve.
+THESIS_REEVAL_MIN_HOLD_HOURS = float(
+    os.getenv("THESIS_REEVAL_MIN_HOLD_HOURS", "24")
+)
+THESIS_REEVAL_ALLOW_REVERSE = os.getenv("THESIS_REEVAL_ALLOW_REVERSE", "0") == "1"
+
+# Market-regime filter: suppress new BUY (long) proposals when NIFTY is below
+# its moving-average trend. Longs were the entire paper loss; shorts were flat.
+# SELL/REVERSE are unaffected. Fails OPEN if the regime can't be determined.
+REGIME_FILTER_ENABLED = os.getenv("ENABLE_REGIME_FILTER", "1") == "1"
+
+# Selectivity: only propose trades from these conflict buckets. Default is
+# Confirmed-only — in the paper history News-only and Conflicted signals were
+# ~72% of trades and net-negative. We deliberately do NOT gate on conviction:
+# the report showed higher-conviction trades did *worse* (the score is noise
+# until recalibrated), so a conviction gate would filter the wrong way.
+PROPOSE_CONFLICT_BUCKETS = {
+    b.strip()
+    for b in os.getenv("PROPOSE_CONFLICT_BUCKETS", "Confirmed").split(",")
+    if b.strip()
+}
+
+# Hands-off paper validation: when set, auto_approve_job approves pending
+# proposals into paper trades (no human clicks), still respecting the global
+# open-trade cap and every risk filter. Default OFF — the manual approval gate
+# is the norm; flip this on to accumulate a track record for the scorecard.
+AUTO_APPROVE_PROPOSALS = os.getenv("AUTO_APPROVE_PROPOSALS", "0") == "1"
 
 
 def _is_instant_criteria(call: BrainCall) -> bool:
@@ -77,15 +116,15 @@ def _already_soft_emailed(db, call_id: str) -> bool:
 
 def instant_emit_job(mcx_only: bool = False):
     """
-    For new BrainCalls without a corresponding PaperTrade:
+    For new BrainCalls without a pending proposal or an open trade:
       1. Fetch current price for the ticker
-      2. Open a paper-trade
+      2. Create a pending TradeProposal (approval, not this job, opens the trade)
       3. If the call is REVERSE, close any open opposite-direction trade on the ticker
       4. If the call meets instant criteria, send instant email + log it
 
     When mcx_only=True, restrict the candidate set to MCX_* tickers only.
     Wired up as a second cron (`instant_emit_mcx`) covering 16-23 IST so the
-    MCX evening session gets trade-opens and soft-notify emails without
+    MCX evening session gets proposal creation and soft-notify emails without
     extending equity processing past NSE close.
     """
     db = SessionLocal()
@@ -93,21 +132,29 @@ def instant_emit_job(mcx_only: bool = False):
         job_name="instant_emit_mcx" if mcx_only else "instant_emit")
     db.add(run); db.commit()
 
-    opened = 0
+    proposed_count = 0
     emails_sent = 0
     soft_emails_sent = 0
-    skipped_cap = 0
     skipped_no_price = 0
+    skipped_regime = 0
+    skipped_tier = 0
     try:
-        # Find calls that don't yet have a paper_trade.
-        # NOTE: outerjoin (not "since last run"): cap-blocked calls remain
-        # eligible across runs and naturally retry once headroom frees up
-        # (Phase 4c). Don't optimize this to a timestamp filter without
-        # also handling the cap-freed-resume case explicitly.
-        q = (db.query(BrainCall)
-               .outerjoin(PaperTrade,
-                          BrainCall.call_id == PaperTrade.call_id)
-               .filter(PaperTrade.trade_id.is_(None)))
+        # Market regime, evaluated once per run (fail-open on None).
+        regime_bullish = None
+        if REGIME_FILTER_ENABLED:
+            from src.analysis.market_regime import market_regime_bullish
+            regime_bullish = market_regime_bullish()
+        from src.analysis.shadow_signals import record_shadow
+        # Find calls that don't yet have a proposal or a paper trade. Once a
+        # proposal exists the call is "handled" for good (approve/reject is
+        # out of this job's scope — see approval.py). Calls that fail to
+        # price (skipped_no_price) stay unhandled and naturally retry next run.
+        handled_call_ids = {
+            r[0] for r in db.query(TradeProposal.call_id).all()
+        } | {
+            r[0] for r in db.query(PaperTrade.call_id).all()
+        }
+        q = db.query(BrainCall).filter(~BrainCall.call_id.in_(handled_call_ids or [""]))
         if mcx_only:
             # `_` is SQL LIKE's single-char wildcard, so a naive 'MCX_%' pattern
             # would also match the equity ticker MCX.NS (Multi Commodity Exchange
@@ -172,17 +219,46 @@ def instant_emit_job(mcx_only: bool = False):
                     for opp in open_to_reverse:
                         ledger.close_for_reverse(opp, current_price=price)
 
-                # Allocation guard — equity sized at TRADE_SIZE_INR fixed
-                if not can_open(db, asset_class=call.asset_class or "equity", notional=TRADE_SIZE_INR):
-                    skipped_cap += 1
-                    logger.info(
-                        "[instant_emit] equity cap exceeded; skipping call %s",
-                        call.call_id,
+                # Selectivity: only propose the allowed conflict buckets
+                # (default Confirmed-only). Trade less, higher quality.
+                if call.tier_conflict not in PROPOSE_CONFLICT_BUCKETS:
+                    skipped_tier += 1
+                    record_shadow(
+                        db, call_id=call.call_id, ticker=call.ticker,
+                        direction=call.direction, skip_reason="tier", price=price,
+                        stop=call.stop_loss, target=call.target_price,
+                        conflict_bucket=call.tier_conflict,
+                        conviction=call.conviction,
+                        horizon_days=call.time_horizon_days,
                     )
                     continue
 
-                ledger.open_trade(call, current_price=price)
-                opened += 1
+                # Market-regime filter: don't propose new LONGs into a
+                # downtrend. Only blocks BUY; SELL/REVERSE pass. Fails open when
+                # regime is None (undeterminable).
+                if (REGIME_FILTER_ENABLED and call.direction == "BUY"
+                        and regime_bullish is False):
+                    skipped_regime += 1
+                    record_shadow(
+                        db, call_id=call.call_id, ticker=call.ticker,
+                        direction=call.direction, skip_reason="regime", price=price,
+                        stop=call.stop_loss, target=call.target_price,
+                        conflict_bucket=call.tier_conflict,
+                        conviction=call.conviction,
+                        horizon_days=call.time_horizon_days,
+                    )
+                    logger.info(
+                        "[instant_emit] regime bearish — skipping BUY %s (%s)",
+                        call.ticker, call.call_id,
+                    )
+                    continue
+
+                # Allocation-guard cap moved to approval-time (the global
+                # MAX_OPEN_TRADES cap in src/options/approval.py is now the
+                # primary gate); this job only proposes.
+                proposed = create_proposal(db, call, proposed_entry_price=price)
+                if proposed is not None:
+                    proposed_count += 1
 
                 # Instant email if criteria met
                 if _is_instant_criteria(call) and not _already_emailed(db, call.call_id):
@@ -210,10 +286,11 @@ def instant_emit_job(mcx_only: bool = False):
                 logger.exception(f"instant_emit per-call failure {call.call_id}: {e}")
 
         run.status = "success"
-        run.summary = (f"{opened} trades opened, "
+        run.summary = (f"{proposed_count} proposals created, "
+                       f"{skipped_tier} skipped_tier, "
+                       f"{skipped_regime} skipped_regime, "
                        f"{emails_sent} emails sent, "
                        f"{soft_emails_sent} soft emails sent, "
-                       f"{skipped_cap} cap_exceeded, "
                        f"{skipped_no_price} no_price")
     except Exception as e:
         run.status = "error"
@@ -223,6 +300,7 @@ def instant_emit_job(mcx_only: bool = False):
         run.finished_at = datetime.utcnow()
         db.commit()
         db.close()
+        flush_rejections("instant_emit")
 
 
 def mark_to_market_job():
@@ -255,8 +333,6 @@ def mark_to_market_job():
                         trade.option_type,
                     )
                     price = option_snap.premium if option_snap is not None else None
-                elif trade.asset_class == "mf":
-                    price = get_nav(trade.mf_scheme_code)
                 else:
                     price = get_close_price(trade.ticker)
                 if price is None or price <= 0:
@@ -299,6 +375,235 @@ def mark_to_market_job():
         run.finished_at = datetime.utcnow()
         db.commit()
         db.close()
+
+
+def _flip_direction(direction: str) -> str:
+    """BUY ↔ SELL flip for thesis reversal. REVERSE input defaults to BUY."""
+    if direction == "BUY":
+        return "SELL"
+    if direction == "SELL":
+        return "BUY"
+    return "BUY"
+
+
+def thesis_reeval_job():
+    """
+    Every 15 min during market hours, re-evaluate the thesis on every open
+    equity / MCX paper-trade. One position_analyser LLM call per trade.
+
+    HOLD     -> update BrainCall.conviction with the LLM's new estimate.
+    EXIT     -> close trade at current price (reason "closed_thesis_exit").
+    REVERSE  -> close trade (reason "closed_reverse"), fabricate a new
+                BrainCall in the opposite direction with the snapshot's
+                recommended_stop / recommended_target, and open a fresh
+                paper-trade against it.
+
+    MF and option trades are skipped — no technicals layer to re-eval against.
+    """
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="thesis_reeval")
+    db.add(run); db.commit()
+
+    held = 0
+    exited = 0
+    reversed_ct = 0
+    skipped = 0
+    errored = 0
+    try:
+        ledger = PaperTradeLedger(db)
+        open_trades = db.query(PaperTrade).filter_by(status="open").all()
+
+        for trade in open_trades:
+            try:
+                if trade.asset_class == "option":
+                    skipped += 1
+                    continue
+
+                # Minimum hold — let the trade breathe before re-judging it.
+                if trade.opened_at is not None and (
+                    datetime.utcnow() - trade.opened_at
+                    < timedelta(hours=THESIS_REEVAL_MIN_HOLD_HOURS)
+                ):
+                    skipped += 1
+                    continue
+
+                bc = (db.query(BrainCall)
+                        .filter_by(call_id=trade.call_id).first())
+                if bc is None:
+                    skipped += 1
+                    continue
+
+                current_price = get_close_price(trade.ticker)
+                if current_price is None or current_price <= 0:
+                    skipped += 1
+                    continue
+
+                snapshot = get_snapshot(trade.ticker, db)
+
+                bc_data = {
+                    "call_id": bc.call_id,
+                    "conviction": bc.conviction,
+                    "reasoning": bc.reasoning,
+                    "ripple_chain_json": bc.ripple_chain_json,
+                }
+                trade_dict = {
+                    "trade_id": trade.trade_id,
+                    "call_id": trade.call_id,
+                    "ticker": trade.ticker,
+                    "direction": trade.direction,
+                    "asset_class": trade.asset_class,
+                    "entry_price": trade.entry_price,
+                    "current_price": current_price,
+                    "unrealized_pnl_inr": trade.unrealized_pnl_inr,
+                    "notional_inr": trade.notional_inr,
+                    "time_horizon_days": trade.time_horizon_days,
+                    "tier": trade.tier,
+                    "conflict_bucket": trade.conflict_bucket,
+                    "stop_loss": trade.stop_loss,
+                    "target_price": trade.target_price,
+                    "opened_at": trade.opened_at,
+                    "option_underlying": trade.option_underlying,
+                }
+
+                try:
+                    verdict = compare_thesis(bc_data, trade_dict, snapshot)
+                except BrainRateLimitedError:
+                    skipped += 1
+                    continue
+                except ValueError as e:
+                    logger.warning(
+                        "thesis_reeval: bad LLM response for %s: %s",
+                        trade.ticker, e,
+                    )
+                    errored += 1
+                    continue
+
+                action = verdict.get("action")
+                if action == "HOLD":
+                    new_conviction = verdict.get("updated_conviction")
+                    if new_conviction is not None:
+                        bc.conviction = float(new_conviction)
+                        db.commit()
+                    held += 1
+                elif action == "EXIT":
+                    ledger.close_for_thesis_exit(trade, current_price=current_price)
+                    _send_reeval_email_safe(
+                        db, trade, verdict, action="EXIT", new_trade=None,
+                    )
+                    exited += 1
+                elif action == "REVERSE":
+                    if THESIS_REEVAL_ALLOW_REVERSE:
+                        ledger.close_for_reverse(trade, current_price=current_price)
+                        new_trade = _open_reversal_trade(
+                            db, ledger, trade, snapshot, verdict, current_price,
+                        )
+                        _send_reeval_email_safe(
+                            db, trade, verdict, action="REVERSE", new_trade=new_trade,
+                        )
+                        reversed_ct += 1
+                    else:
+                        # Noise-averse default: exit the position, but do NOT
+                        # auto-open the opposite side — that bypasses the human
+                        # approval gate. The brain can re-propose it to the user.
+                        ledger.close_for_thesis_exit(trade, current_price=current_price)
+                        _send_reeval_email_safe(
+                            db, trade, verdict, action="EXIT", new_trade=None,
+                        )
+                        exited += 1
+                else:
+                    errored += 1
+            except Exception as e:
+                logger.exception(
+                    f"thesis_reeval per-trade failure {trade.trade_id}: {e}",
+                )
+                errored += 1
+
+        if exited or reversed_ct:
+            try:
+                write_ledger_workbook(db, LEDGER_PATH)
+            except PermissionError:
+                logger.warning(
+                    f"ledger file locked at {LEDGER_PATH}; skipping write",
+                )
+            except Exception as e:
+                logger.exception(f"ledger write failed: {e}")
+
+        run.status = "success"
+        run.summary = (
+            f"{held} hold, {exited} exit, {reversed_ct} reverse, "
+            f"{skipped} skipped, {errored} errored"
+        )
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("thesis_reeval fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()
+        flush_rejections("thesis_reeval")
+
+
+def _open_reversal_trade(db, ledger, old_trade, snapshot, verdict, current_price):
+    """Fabricate a flipped-direction BrainCall + open paper-trade against it."""
+    new_call_id = uuid4().hex
+    horizon = old_trade.time_horizon_days or 5
+    new_direction = _flip_direction(old_trade.direction)
+    # hour_bucket follows the same convention as call_emitter — UTC hour epoch
+    import time as _time
+    hour_bucket = int(_time.time() // 3600)
+    new_call = BrainCall(
+        call_id=new_call_id,
+        article_id=f"thesis_reeval:{old_trade.call_id}",
+        ticker=old_trade.ticker,
+        direction=new_direction,
+        entry_price="market",
+        entry_window="immediate",
+        stop_loss=snapshot.recommended_stop,
+        target_price=snapshot.recommended_target,
+        time_horizon_days=horizon,
+        reasoning=verdict.get("reasoning") or "thesis reversed by re-eval",
+        tier_depth=1,
+        tier_conflict="Confirmed",
+        conviction=float(verdict.get("updated_conviction") or 0.5),
+        ripple_chain_json="[]",
+        source_news_json="[]",
+        per_asset_snapshot_json="{}",
+        thesis_id=str(uuid4()),
+        emit_market_state="open",
+        data_freshness="fresh",
+        sector=old_trade.sector,
+        generated_by="thesis_reeval",
+        hour_bucket=hour_bucket,
+        asset_class=old_trade.asset_class or "equity",
+    )
+    db.add(new_call); db.commit()
+    return ledger.open_trade(new_call, current_price=current_price)
+
+
+def _send_reeval_email_safe(db, trade, verdict, *, action, new_trade):
+    """Wrap email send in try/except — verdict actions are durable, emails are best-effort."""
+    try:
+        subject, html, text = render_thesis_reeval_email(
+            trade=trade, verdict=verdict, action=action, new_trade=new_trade,
+        )
+        send_html_email(subject, html, text)
+        db.add(EmailLog(
+            email_type="thesis_reeval",
+            recipient=os.getenv("EMAIL_RECIPIENT", ""),
+            subject=subject, related_call_id=trade.call_id,
+            status="sent",
+        ))
+        db.commit()
+    except Exception as e:
+        logger.exception(f"thesis_reeval email failed for {trade.trade_id}")
+        db.add(EmailLog(
+            email_type="thesis_reeval",
+            recipient=os.getenv("EMAIL_RECIPIENT", ""),
+            subject="(failed)", related_call_id=trade.call_id,
+            status="error", error=str(e),
+        ))
+        db.commit()
 
 
 def _starting_capital_inr() -> float:
@@ -524,6 +829,103 @@ def token_usage_report_job():
         run.status = "error"
         run.error = str(e)
         logger.exception("token_usage_report fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()
+
+
+def auto_approve_job():
+    """
+    When AUTO_APPROVE_PROPOSALS=1, approve every pending proposal into a paper
+    trade — hands-off validation. No-op when disabled. Delegates to
+    approve_proposal, so the global MAX_OPEN_TRADES cap, fresh-price open, and
+    risk-based sizing all still apply. Stops early once the cap is full.
+    """
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="auto_approve")
+    db.add(run); db.commit()
+    approved = 0
+    cap_blocked = 0
+    failed = 0
+    try:
+        if not AUTO_APPROVE_PROPOSALS:
+            run.status = "success"
+            run.summary = "disabled (AUTO_APPROVE_PROPOSALS!=1)"
+            return
+
+        from src.options.approval import approve_proposal
+        from src.options.proposals import list_pending
+
+        for proposal in list_pending(db):
+            res = approve_proposal(db, proposal.proposal_id)
+            if res.ok:
+                approved += 1
+            elif "cap" in res.reason.lower():
+                cap_blocked += 1
+                break  # no free slots — stop for this run
+            else:
+                failed += 1
+
+        run.status = "success"
+        run.summary = (
+            f"{approved} auto-approved, {cap_blocked} cap-blocked, {failed} failed"
+        )
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("auto_approve fatal error")
+    finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()
+
+
+def performance_report_job():
+    """
+    Weekly: build the ledger performance & attribution report and email it.
+
+    Reads all closed PaperTrades, computes win-rate / expectancy / profit
+    factor / drawdown / NIFTY benchmark broken down by signal source,
+    conviction, sector, and exit reason, and mails the scorecard so the edge
+    (or lack of one) is visible without opening a shell.
+    """
+    from src.analysis.performance_report import build_report, render_html, render_text
+    from src.analysis.shadow_signals import resolve_pending_shadows
+
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="performance_report")
+    db.add(run); db.commit()
+    try:
+        # Resolve any ripe filtered-out signals so the report can show whether
+        # the filters are helping. Best-effort — never blocks the report.
+        try:
+            resolve_pending_shadows(db)
+        except Exception as e:
+            logger.warning("shadow resolution failed: %s", e)
+        report = build_report(db)
+        html = render_html(report)
+        text = render_text(report)
+        o = report.overall
+        subject = (
+            f"[PERF] {o.n} trades | exp Rs {o.expectancy:,.0f}/trade | "
+            f"PF {o.profit_factor:.2f} | ret {o.total_return_pct:.1f}%"
+        )
+        send_html_email(subject, html, text)
+        db.add(EmailLog(
+            email_type="performance_report",
+            recipient=os.getenv("EMAIL_RECIPIENT", ""),
+            subject=subject, status="sent",
+        ))
+        run.status = "success"
+        run.summary = (
+            f"{o.n} closed trades, expectancy Rs {o.expectancy:,.0f}/trade, "
+            f"PF {o.profit_factor:.2f}"
+        )
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("performance_report fatal error")
     finally:
         run.finished_at = datetime.utcnow()
         db.commit()

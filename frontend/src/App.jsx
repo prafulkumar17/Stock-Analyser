@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BrainCircuit, BarChart3, ListChecks, Coins, BookOpen, Activity, Newspaper, Wallet } from 'lucide-react';
+import { BrainCircuit, BarChart3, ListChecks, Coins, BookOpen, Activity, Newspaper, Wallet, ClipboardCheck } from 'lucide-react';
 import FullAnalysis from './components/FullAnalysis';
 import WatchlistScanner from './components/WatchlistScanner';
 import CommodityResearch from './components/CommodityResearch';
@@ -7,10 +7,12 @@ import StockResearch from './components/StockResearch';
 import IndividualAnalysis from './components/IndividualAnalysis';
 import NewsSearch from './components/NewsSearch';
 import Portfolio from './components/Portfolio/Portfolio';
+import ProposalsPanel from './components/ProposalsPanel';
 import './App.css';
 
 const VIEWS = [
   { key: 'portfolio', label: 'Portfolio', icon: Wallet, component: Portfolio },
+  { key: 'proposals', label: 'Proposals', icon: ClipboardCheck, component: ProposalsPanel },
   { key: 'full', label: 'Full Analysis', icon: BarChart3, component: FullAnalysis },
   { key: 'scan', label: 'Watchlist Scan', icon: ListChecks, component: WatchlistScanner },
   { key: 'individual', label: 'Individual Tabs', icon: Activity, component: IndividualAnalysis },

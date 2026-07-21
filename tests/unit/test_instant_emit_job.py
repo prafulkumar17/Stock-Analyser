@@ -4,10 +4,22 @@ from datetime import datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
+import pytest
+
 from src.data.database import (
-    BrainCall, EmailLog, PaperTrade, SchedulerJobRun,
+    BrainCall, EmailLog, PaperTrade, SchedulerJobRun, TradeProposal,
 )
 from src.notifier.jobs import instant_emit_job
+
+
+@pytest.fixture(autouse=True)
+def _propose_all_buckets(monkeypatch):
+    # These tests exercise proposal/MCX/no-price mechanics across all conflict
+    # buckets, not the Confirmed-only selectivity gate — widen it here.
+    monkeypatch.setattr(
+        "src.notifier.jobs.PROPOSE_CONFLICT_BUCKETS",
+        {"Confirmed", "News-only", "Conflicted"},
+    )
 
 
 def _seed_call(db, call_id, tier=1, conflict="Confirmed", conviction=0.85,
@@ -25,7 +37,7 @@ def _seed_call(db, call_id, tier=1, conflict="Confirmed", conviction=0.85,
     return c
 
 
-def test_instant_emit_creates_paper_trade_for_each_new_call(in_memory_db, monkeypatch):
+def test_instant_emit_creates_proposal_for_each_new_call(in_memory_db, monkeypatch):
     _seed_call(in_memory_db, "c1", tier=2, conflict="News-only", conviction=0.6)
     _seed_call(in_memory_db, "c2", tier=3, conflict="Conflicted", conviction=0.55)
 
@@ -38,8 +50,10 @@ def test_instant_emit_creates_paper_trade_for_each_new_call(in_memory_db, monkey
 
     instant_emit_job()
 
-    trades = in_memory_db.query(PaperTrade).all()
-    assert len(trades) == 2
+    proposals = in_memory_db.query(TradeProposal).all()
+    assert len(proposals) == 2
+    assert all(p.status == "pending" for p in proposals)
+    assert in_memory_db.query(PaperTrade).count() == 0
     emails = in_memory_db.query(EmailLog).all()
     assert len(emails) == 0
 
@@ -97,7 +111,7 @@ def test_instant_emit_does_not_resend(in_memory_db, monkeypatch):
 def test_instant_emit_skips_call_below_conviction_threshold(
     in_memory_db, monkeypatch,
 ):
-    """tier=1, conflict=Confirmed but conviction < 0.75 → no email, but trade opens."""
+    """tier=1, conflict=Confirmed but conviction < 0.75 → no email, but proposal created."""
     _seed_call(in_memory_db, "c1", tier=1, conflict="Confirmed",
                conviction=0.70)
 
@@ -109,7 +123,8 @@ def test_instant_emit_skips_call_below_conviction_threshold(
 
     instant_emit_job()
 
-    assert in_memory_db.query(PaperTrade).count() == 1
+    assert in_memory_db.query(TradeProposal).filter_by(status="pending").count() == 1
+    assert in_memory_db.query(PaperTrade).count() == 0
     assert in_memory_db.query(EmailLog).count() == 0
 
 
@@ -129,80 +144,34 @@ def test_instant_emit_records_scheduler_run(in_memory_db, monkeypatch):
 def test_instant_emit_reverse_call_closes_opposite_open_trade(
     in_memory_db, monkeypatch,
 ):
-    """A REVERSE call should close any open opposite-direction paper_trade."""
-    # First: emit a BUY call → opens BUY trade
-    _seed_call(in_memory_db, "c-buy", direction="BUY", ticker="TCS.NS")
+    """A REVERSE call should close any open opposite-direction paper_trade.
+
+    Trades now only open via the approval flow (C3) — instant_emit_job only
+    proposes — so simulate an already-approved/opened BUY trade directly
+    rather than routing it through instant_emit_job first.
+    """
+    buy_call = _seed_call(in_memory_db, "c-buy", direction="BUY", ticker="TCS.NS")
+    open_trade = PaperTrade(
+        trade_id=str(uuid4()), call_id=buy_call.call_id, ticker="TCS.NS",
+        direction="BUY", notional_inr=10000.0, entry_price=100.0,
+        quantity=100.0, status="open", asset_class="equity",
+    )
+    in_memory_db.add(open_trade); in_memory_db.commit()
 
     monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
     monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda t: 100.0)
     monkeypatch.setattr("src.notifier.jobs.send_html_email", lambda *a, **k: None)
-    instant_emit_job()
-    assert in_memory_db.query(PaperTrade).filter_by(status="open").count() == 1
 
-    # Now: emit a REVERSE call on the same ticker
+    # Emit a REVERSE call on the same ticker
     _seed_call(in_memory_db, "c-rev", direction="REVERSE", ticker="TCS.NS")
     instant_emit_job()
 
     # Original BUY trade should be closed
-    buy_trade = (in_memory_db.query(PaperTrade)
-                  .filter_by(call_id="c-buy").one())
-    assert buy_trade.status == "closed_reverse"
-    assert buy_trade.exit_reason == "closed_reverse"
-
-
-def test_instant_emit_skips_when_equity_cap_exceeded(in_memory_db, monkeypatch):
-    """When equity exposure is at cap, new equity calls are skipped, not opened."""
-    from src.notifier import jobs
-    from src.ledger.allocation_guard import CAPS
-    from src.data.database import BrainCall, PaperTrade
-    from datetime import datetime
-    from uuid import uuid4
-    import time
-
-    # Pre-fill equity exposure to exact cap (₹6L)
-    in_memory_db.add(PaperTrade(
-        trade_id=uuid4().hex, call_id=uuid4().hex, ticker="PRE.NS",
-        direction="BUY", notional_inr=CAPS["equity"], entry_price=100.0,
-        quantity=CAPS["equity"] / 100.0, status="open", asset_class="equity",
-    ))
-    in_memory_db.commit()
-
-    # Seed a high-conviction equity BrainCall that would normally open
-    seed = BrainCall(
-        call_id=uuid4().hex,
-        article_id=f"seed-{uuid4().hex}",
-        ticker="INFY.NS", direction="BUY",
-        entry_price="market", entry_window="now",
-        stop_loss=None, target_price=None,
-        time_horizon_days=5, reasoning="cap-exceed test",
-        tier_depth=1, tier_conflict="Confirmed", conviction=0.9,
-        ripple_chain_json="[]", source_news_json="[]", per_asset_snapshot_json="{}",
-        thesis_id=uuid4().hex,
-        emit_market_state="open", data_freshness="fresh",
-        sector="IT", generated_by="brain",
-        timestamp=datetime.utcnow(),
-        hour_bucket=int(time.time() // 3600),
-        asset_class="equity",
-    )
-    in_memory_db.add(seed); in_memory_db.commit()
-
-    monkeypatch.setattr(jobs, "SessionLocal", lambda: in_memory_db)
-    monkeypatch.setattr(jobs, "get_close_price", lambda t: 1500.0)
-
-    jobs.instant_emit_job()
-
-    # No new trade for the seeded call (only the pre-fill remains)
-    new_trades = in_memory_db.query(PaperTrade).filter_by(
-        ticker="INFY.NS", status="open").all()
-    assert len(new_trades) == 0
-
-    # Run summary records cap_exceeded
-    from src.data.database import SchedulerJobRun
-    last_run = (in_memory_db.query(SchedulerJobRun)
-                .filter_by(job_name="instant_emit")
-                .order_by(SchedulerJobRun.started_at.desc()).first())
-    assert "cap_exceeded" in (last_run.summary or "")
-    assert "1 cap_exceeded" in (last_run.summary or "")
+    in_memory_db.refresh(open_trade)
+    assert open_trade.status == "closed_reverse"
+    assert open_trade.exit_reason == "closed_reverse"
+    # The REVERSE call itself still gets proposed (nothing opens a trade for it directly)
+    assert in_memory_db.query(TradeProposal).filter_by(call_id="c-rev").count() == 1
 
 
 def test_instant_emit_records_no_price_in_summary(in_memory_db, monkeypatch):
@@ -226,9 +195,10 @@ def test_instant_emit_records_no_price_in_summary(in_memory_db, monkeypatch):
                 .filter_by(job_name="instant_emit")
                 .order_by(SchedulerJobRun.started_at.desc()).first())
     assert "1 no_price" in (last_run.summary or "")
-    # Good ticker still got opened
-    assert in_memory_db.query(PaperTrade).filter_by(ticker="TCS.NS").count() == 1
-    assert in_memory_db.query(PaperTrade).filter_by(ticker="MCX_CRUDE").count() == 0
+    # Good ticker still got proposed
+    assert in_memory_db.query(TradeProposal).filter_by(ticker="TCS.NS").count() == 1
+    assert in_memory_db.query(TradeProposal).filter_by(ticker="MCX_CRUDE").count() == 0
+    assert in_memory_db.query(PaperTrade).count() == 0
 
 
 # ===== Soft-notify path =====
@@ -388,14 +358,15 @@ def test_instant_emit_mcx_only_skips_non_mcx_tickers(in_memory_db, monkeypatch):
 
     instant_emit_job(mcx_only=True)
 
-    trades = in_memory_db.query(PaperTrade).all()
-    assert len(trades) == 1
-    assert trades[0].ticker == "MCX_SILVER"
+    proposals = in_memory_db.query(TradeProposal).all()
+    assert len(proposals) == 1
+    assert proposals[0].ticker == "MCX_SILVER"
+    assert in_memory_db.query(PaperTrade).count() == 0
     last_run = (in_memory_db.query(SchedulerJobRun)
                 .filter_by(job_name="instant_emit_mcx")
                 .order_by(SchedulerJobRun.started_at.desc()).first())
     assert last_run is not None
-    assert "1 trades opened" in (last_run.summary or "")
+    assert "1 proposals created" in (last_run.summary or "")
 
 
 def test_instant_emit_mcx_only_does_not_match_mcx_dot_ns_equity(
@@ -414,6 +385,7 @@ def test_instant_emit_mcx_only_does_not_match_mcx_dot_ns_equity(
 
     instant_emit_job(mcx_only=True)
 
-    trades = in_memory_db.query(PaperTrade).all()
-    assert len(trades) == 1
-    assert trades[0].ticker == "MCX_GOLD"
+    proposals = in_memory_db.query(TradeProposal).all()
+    assert len(proposals) == 1
+    assert proposals[0].ticker == "MCX_GOLD"
+    assert in_memory_db.query(PaperTrade).count() == 0

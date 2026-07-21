@@ -270,6 +270,11 @@ class PaperTrade(Base):
     unrealized_pnl_inr = Column(Float, nullable=True)
     last_marked_at = Column(DateTime, nullable=True)
     current_price = Column(Float, nullable=True)
+    # Excursion tracking (updated every mark) — best/worst unrealized P&L the
+    # trade reached while open. Feeds R-multiple analysis: was the stop too
+    # tight (deep MAE then recovery) / target too far (high MFE then reversal)?
+    mfe_inr = Column(Float, nullable=True)   # max favorable excursion (INR)
+    mae_inr = Column(Float, nullable=True)   # max adverse excursion (INR, <= 0)
 
     # Phase 4a — asset class + MF metadata
     asset_class = Column(String, default="equity", index=True)
@@ -304,6 +309,54 @@ class PaperTrade(Base):
     current_delta = Column(Float, nullable=True)
     current_theta = Column(Float, nullable=True)
     current_underlying_spot = Column(Float, nullable=True)
+
+
+class TradeProposal(Base):
+    """Propose->approve->open flow — one row per candidate trade awaiting a decision."""
+    __tablename__ = "trade_proposals"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    proposal_id = Column(String, unique=True, nullable=False, index=True)
+    call_id = Column(String, ForeignKey("brain_calls.call_id"), unique=True, nullable=False)
+    asset_class = Column(String, nullable=False)
+    ticker = Column(String, nullable=False)
+    direction = Column(String, nullable=False)
+    proposed_entry_price = Column(Float, nullable=False)
+    proposed_stop = Column(Float, nullable=True)
+    proposed_target = Column(Float, nullable=True)
+    instrument_summary = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="pending", index=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    expires_at = Column(DateTime, nullable=False)
+    decided_at = Column(DateTime, nullable=True)
+    resulting_trade_id = Column(String, ForeignKey("paper_trades.trade_id"), nullable=True)
+
+
+class ShadowSignal(Base):
+    """
+    A signal the filters SKIPPED (tier gate, regime gate). We record it with
+    its would-be entry/stop/target and later replay historical candles to
+    determine the hypothetical outcome — so we can measure whether the filters
+    are actually helping or throwing away winners.
+    """
+    __tablename__ = "shadow_signals"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    call_id = Column(String, index=True)
+    ticker = Column(String, nullable=False)
+    direction = Column(String, nullable=False)
+    skip_reason = Column(String, nullable=False, index=True)  # 'tier' | 'regime'
+    conflict_bucket = Column(String, nullable=True)
+    conviction = Column(Float, nullable=True)
+    price_at_signal = Column(Float, nullable=False)
+    stop_loss = Column(Float, nullable=True)
+    target_price = Column(Float, nullable=True)
+    horizon_days = Column(Integer, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    # Resolution (filled in later by candle replay):
+    status = Column(String, nullable=False, default="pending", index=True)  # pending|win|loss|expired|unresolved
+    hypothetical_return_pct = Column(Float, nullable=True)
+    resolved_at = Column(DateTime, nullable=True)
 
 
 class TokenUsageLog(Base):
@@ -421,6 +474,8 @@ def _additive_sqlite_migration():
         ("paper_trades", "current_delta", "FLOAT"),
         ("paper_trades", "current_theta", "FLOAT"),
         ("paper_trades", "current_underlying_spot", "FLOAT"),
+        ("paper_trades", "mfe_inr", "FLOAT"),
+        ("paper_trades", "mae_inr", "FLOAT"),
     ]
     with engine.begin() as conn:
         for table, col, ddl in additive:

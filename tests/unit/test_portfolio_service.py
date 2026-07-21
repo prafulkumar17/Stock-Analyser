@@ -65,19 +65,6 @@ def _write_fixture_xlsx(path: Path) -> None:
         150.0, "closed_target",
     ])
 
-    # MF Picks: 1 open
-    mf = wb.create_sheet("MF Picks")
-    mf.append([
-        "trade_id", "scheme_code", "scheme_name", "category", "sector",
-        "picked_at", "sharpe_at_pick", "entry_nav", "current_nav", "units",
-        "status", "days_held", "pnl_pct", "pnl_inr", "exit_nav",
-    ])
-    mf.append([
-        "m1", "118780", "Tata Digital India Fund", "sector_it", "IT",
-        datetime(2026, 5, 15, 10, 30, 0), 2.17, 41.09, 41.50, 243.36,
-        "open", 0, 0.01, 100.0, None,
-    ])
-
     # Closed Positions: 1 winning equity, 1 losing equity
     cp = wb.create_sheet("Closed Positions")
     cp.append([
@@ -146,11 +133,11 @@ def test_holdings_returns_none_when_path_missing(tmp_path: Path):
     assert snap is None
 
 
-def test_holdings_normalises_all_four_asset_classes(ledger_path: str):
+def test_holdings_normalises_all_three_asset_classes(ledger_path: str):
     snap = load_holdings_snapshot(ledger_path)
     assert snap is not None
     by_class = {h.asset_class: h for h in snap.holdings}
-    assert set(by_class) == {"equity", "commodity", "option", "mf"}, by_class.keys()
+    assert set(by_class) == {"equity", "commodity", "option"}, by_class.keys()
 
 
 def test_mcx_ticker_routes_to_commodity_not_equity(ledger_path: str):
@@ -188,9 +175,9 @@ def test_closed_options_excluded_from_holdings(ledger_path: str):
 def test_summary_invested_is_sum_of_holdings(ledger_path: str):
     snap = load_holdings_snapshot(ledger_path)
     assert snap is not None
-    # 10000 equity + 10000 commodity + 9000 option + (243.36*41.09 = 9999.66) MF
-    assert snap.summary.invested_inr == pytest.approx(38_999.66, rel=0.001)
-    assert snap.summary.n_open == 4
+    # 10000 equity + 10000 commodity + 9000 option
+    assert snap.summary.invested_inr == pytest.approx(29_000.0, rel=0.001)
+    assert snap.summary.n_open == 3
 
 
 def test_summary_today_pnl_is_realized_plus_unrealized_delta(ledger_path: str):

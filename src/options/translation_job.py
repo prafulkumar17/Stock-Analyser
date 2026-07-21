@@ -2,8 +2,10 @@
 option_translation_job — every 5 min.
 
 For new BrainCalls in (last_run, now] with asset_class='equity', high-conviction
-(tier=1, Confirmed, conv≥0.75): translate to a NIFTY/BankNIFTY index option per
-the rules in spec. Cooldown prevents duplicate (underlying, strike, expiry, CE/PE).
+(tier=1, Confirmed, conv≥0.75): translate to a NIFTY/BankNIFTY index option
+PROPOSAL per the rules in spec. Approval (src/options/approval.py) is what
+actually opens the trade, at a fresh premium. Cooldown prevents duplicate
+(underlying, strike, expiry, CE/PE) proposals/trades.
 """
 import logging
 import time
@@ -12,7 +14,7 @@ from typing import Optional
 from uuid import uuid4
 
 from src.data.database import (
-    BrainCall, PaperTrade, SessionLocal, SchedulerJobRun,
+    BrainCall, PaperTrade, SessionLocal, SchedulerJobRun, TradeProposal,
 )
 from src.options.chain_fetcher import (
     get_underlying_spot, get_option_premium, get_option_snapshot,
@@ -20,9 +22,11 @@ from src.options.chain_fetcher import (
 from src.options.strike_picker import (
     pick_atm_strike, underlying_for_sector, pick_expiry,
 )
-from src.options.ledger_helpers import open_option_trade
+from src.options.ledger_helpers import OPTION_LOTS_PER_TRADE
+from src.options.levels import compute_option_levels, default_atr_pct_for_underlying
+from src.options.proposals import create_proposal
 from src.ledger.allocation_guard import can_open
-from src.broker import paper_broker
+from src.notifier.trade_guard import flush_rejections
 
 
 logger = logging.getLogger(__name__)
@@ -38,12 +42,31 @@ def _is_high_conviction_equity(call: BrainCall) -> bool:
 
 
 def _has_open_option(db, underlying, strike, expiry, option_type) -> bool:
-    return db.query(PaperTrade).filter_by(
+    """True if this exact contract already has an open trade OR a pending
+    proposal awaiting approval — either way a duplicate would be redundant.
+
+    Proposals no longer auto-open a PaperTrade (Task C4), so the open-trade
+    check alone would let the same contract get re-proposed every run until
+    someone approves/rejects it; the pending-proposal check restores the
+    original cooldown/dedup guarantee.
+    """
+    if db.query(PaperTrade).filter_by(
         option_underlying=underlying,
         option_strike=strike,
         option_expiry=expiry,
         option_type=option_type,
         status="open",
+    ).first() is not None:
+        return True
+    pending_ids = [c[0] for c in db.query(BrainCall.call_id).filter_by(
+        option_underlying=underlying, option_strike=strike,
+        option_expiry=expiry, option_type=option_type, asset_class="option",
+    ).all()]
+    if not pending_ids:
+        return False
+    return db.query(TradeProposal).filter(
+        TradeProposal.call_id.in_(pending_ids),
+        TradeProposal.status == "pending",
     ).first() is not None
 
 
@@ -128,8 +151,8 @@ def option_translation_job():
                 premium = snapshot.premium
 
                 lot_size = _lot_size_for(underlying)
-                # Allocation guard — option notional = premium * lot_size * lots(=1)
-                notional = premium * lot_size
+                # Allocation guard — option notional = premium * lot_size * lots
+                notional = premium * lot_size * OPTION_LOTS_PER_TRADE
                 if not can_open(db, asset_class="option", notional=notional):
                     skipped_cap += 1
                     logger.info(
@@ -140,6 +163,11 @@ def option_translation_job():
 
                 synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
                                 f"{expiry.isoformat()}")
+                opt_stop, opt_target = compute_option_levels(
+                    entry=premium,
+                    delta=snapshot.delta,
+                    underlying_atr_pct=default_atr_pct_for_underlying(underlying),
+                )
                 option_call = BrainCall(
                     call_id=uuid4().hex,
                     article_id=f"option-translate-{call.call_id}",
@@ -147,8 +175,8 @@ def option_translation_job():
                     direction="BUY",  # always BUY in v1
                     entry_price=f"premium {premium:.2f}",
                     entry_window="now",
-                    stop_loss=None,
-                    target_price=None,
+                    stop_loss=opt_stop,
+                    target_price=opt_target,
                     time_horizon_days=(expiry - today).days,
                     reasoning=(f"Option translation of {call.ticker} {call.direction} "
                                f"({call.tier_conflict}, conv {call.conviction:.2f})"),
@@ -170,19 +198,24 @@ def option_translation_job():
                     option_strike=float(strike),
                     option_expiry=expiry,
                     option_lot_size=lot_size,
-                    option_lots=1,
+                    option_lots=OPTION_LOTS_PER_TRADE,
                     straddle_id=None,
                 )
                 db.add(option_call)
                 try:
-                    # open_option_trade calls db.commit() internally, which will
-                    # atomically commit BOTH the BrainCall add and the PaperTrade insert.
-                    trade = open_option_trade(
-                        db, option_call,
-                        premium=premium, lot_size=lot_size, lots=1,
-                        straddle_id=None, snapshot=snapshot,
+                    # create_proposal commits internally, atomically committing
+                    # BOTH the BrainCall add and the TradeProposal insert.
+                    # Approval (src/options/approval.py) is what actually opens
+                    # the trade — at a fresh premium, not this one.
+                    summary = (f"{option_call.option_underlying} "
+                               f"{option_call.option_strike} {option_call.option_type} "
+                               f"{option_call.option_expiry:%d-%b}")
+                    proposal = create_proposal(
+                        db, option_call, proposed_entry_price=premium,
+                        instrument_summary=summary, segment="NSE",
                     )
-                    paper_broker.mirror_open(trade)
+                    if proposal is None:
+                        continue
                     emitted += 1
                 except Exception:
                     db.rollback()
@@ -208,3 +241,4 @@ def option_translation_job():
         run.finished_at = datetime.utcnow()
         db.commit()
         db.close()
+        flush_rejections("option_translation")

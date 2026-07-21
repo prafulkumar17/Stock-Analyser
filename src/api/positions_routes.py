@@ -32,9 +32,6 @@ def trigger_analysis():
     then calls Gemini to compare the original BrainCall thesis against
     current conditions, returning HOLD/EXIT/REVERSE + updated conviction.
 
-    MF positions receive the original reasoning only (re-analysis not
-    supported for mutual fund scheme codes).
-
     Returns immediately with a job_id; poll GET /positions/analyse/{job_id}.
     """
     db = SessionLocal()
@@ -130,9 +127,9 @@ def _run_analysis_job(
     """
     Background job: mark running → analyse all positions → mark completed.
 
-    MF positions are written immediately (no LLM). Equity/option positions
-    run in a ThreadPoolExecutor (pure I/O + LLM, no DB writes in workers).
-    DB writes are serialized in this thread after the executor finishes.
+    Equity/option positions run in a ThreadPoolExecutor (pure I/O + LLM, no
+    DB writes in workers). DB writes are serialized in this thread after the
+    executor finishes.
     """
     db = SessionLocal()
     try:
@@ -140,19 +137,7 @@ def _run_analysis_job(
         run.status = "running"
         db.commit()
 
-        mf_positions = [p for p in positions if p["asset_class"] == "mf"]
         analysable = [p for p in positions if p["asset_class"] in ("equity", "option")]
-
-        for p in mf_positions:
-            bc = bc_data_map.get(p["call_id"], {})
-            _write_result(db, run, p, bc, {
-                "action": None,
-                "updated_conviction": None,
-                "reasoning": bc.get("reasoning"),
-                "changes": None,
-                "note": "Re-analysis not supported for MF positions",
-                "error": None,
-            })
 
         error_positions = [p for p in analysable if not bc_data_map.get(p["call_id"])]
         analysable_with_bc = [(p, bc_data_map[p["call_id"]]) for p in analysable if bc_data_map.get(p["call_id"])]

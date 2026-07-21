@@ -1,12 +1,34 @@
-"""End-to-end Phase 4b-i: equity signal → option position → MTM → close at target."""
+"""End-to-end Phase 4b-i: equity signal → option proposal → approve → option
+position → MTM → close at target."""
 from datetime import datetime, date, timedelta
 from uuid import uuid4
 
 import pytest
 
-from src.data.database import BrainCall, PaperTrade
+from src.data.database import BrainCall, PaperTrade, TradeProposal
+from src.options.approval import approve_proposal
+from src.options.chain_fetcher import OptionSnapshot
+from src.options.ledger_helpers import OPTION_LOTS_PER_TRADE
 from src.options.translation_job import option_translation_job
 from src.notifier.jobs import mark_to_market_job
+
+# NIFTY lot_size (50) × OPTION_LOTS_PER_TRADE. The latter defaults to 1 but is
+# overridden to 2 in this repo's .env (aggressive sizing) — compute from the
+# real runtime constant instead of hardcoding so the test is robust to that
+# override rather than asserting a stale, environment-dependent literal.
+_QTY = 50 * OPTION_LOTS_PER_TRADE
+
+
+def _snap(premium: float) -> OptionSnapshot:
+    # delta=None (and every other Greek field is optional/best-effort in real
+    # payloads too) so compute_option_levels falls back to the flat 0.5/2.0
+    # premium-ratio band — matching this test's original entry×2 target math
+    # instead of pulling in unrelated Greek-aware level computation.
+    return OptionSnapshot(
+        premium=premium, underlying_spot=23042.50, iv=14.0, delta=None,
+        gamma=None, theta=None, vega=None, oi=100000.0, volume=5000.0,
+        bid=premium - 0.5, ask=premium + 0.5,
+    )
 
 
 @pytest.mark.integration
@@ -36,12 +58,15 @@ def test_equity_signal_translates_to_option_and_closes_at_target(
                         lambda u: 23042.50)
     monkeypatch.setattr("src.options.translation_job.pick_expiry",
                         lambda u, h, today: expiry)
-    monkeypatch.setattr("src.options.translation_job.get_option_premium",
-                        lambda u, s, e, t: 100.0)
+    # NOTE: option_translation_job prices via get_option_snapshot (not the
+    # thin get_option_premium wrapper) — mock the function actually called.
+    monkeypatch.setattr("src.options.translation_job.get_option_snapshot",
+                        lambda u, s, e, t: _snap(100.0))
 
     option_translation_job()
 
-    # Verify: option BrainCall + PaperTrade created
+    # Verify: option BrainCall + pending TradeProposal created (translation
+    # no longer opens a trade directly — approval does, at a fresh premium).
     opt_calls = in_memory_db.query(BrainCall).filter_by(
         asset_class="option").all()
     assert len(opt_calls) == 1
@@ -50,33 +75,45 @@ def test_equity_signal_translates_to_option_and_closes_at_target(
     assert oc.option_type == "CE"
     assert oc.option_strike == 23050  # ATM rounded
 
+    proposal = in_memory_db.query(TradeProposal).filter_by(
+        call_id=oc.call_id).one()
+    assert proposal.status == "pending"
+    assert in_memory_db.query(PaperTrade).filter_by(asset_class="option").count() == 0
+
+    # Approve at the same fresh premium (approval re-fetches its own snapshot).
+    monkeypatch.setattr("src.options.approval.get_option_snapshot",
+                        lambda u, s, e, t: _snap(100.0))
+    result = approve_proposal(in_memory_db, proposal.proposal_id)
+    assert result.ok is True
+
     opt_trades = in_memory_db.query(PaperTrade).filter_by(
         asset_class="option").all()
     assert len(opt_trades) == 1
     trade = opt_trades[0]
     assert trade.entry_price == 100.0
-    assert trade.quantity == 50.0  # NIFTY lot size
+    assert trade.quantity == float(_QTY)  # NIFTY lot size × lots-per-trade
 
     # Now: simulate premium hitting +100% target → run MTM
     out = tmp_path / "ledger.xlsx"
     monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
     monkeypatch.setattr("src.notifier.jobs.LEDGER_PATH", str(out))
-    monkeypatch.setattr("src.notifier.jobs.get_option_premium",
-                        lambda u, s, e, t: 215.0)  # > 200 (entry × 2)
-    # yfinance and NAV must not be called for this option
+    # mark_to_market_job prices options via get_option_snapshot, not
+    # get_option_premium — mock the function actually called.
+    monkeypatch.setattr("src.notifier.jobs.get_option_snapshot",
+                        lambda u, s, e, t: _snap(215.0))  # > 200 (entry × 2)
+    # yfinance must not be called for this option (NAV/MF path was removed
+    # from jobs.py entirely in an earlier, unrelated commit — get_nav no
+    # longer exists there, so that half of this guard is now moot).
     monkeypatch.setattr("src.notifier.jobs.get_close_price",
                         lambda t: (_ for _ in ()).throw(
                             AssertionError("yfinance called for option!")))
-    monkeypatch.setattr("src.notifier.jobs.get_nav",
-                        lambda code: (_ for _ in ()).throw(
-                            AssertionError("get_nav called for option!")))
 
     mark_to_market_job()
 
     in_memory_db.refresh(trade)
     assert trade.status == "closed_target"
     assert trade.exit_price == 200.0  # closed AT target (entry × 2)
-    assert trade.realized_pnl_inr == pytest.approx((200.0 - 100.0) * 50)
+    assert trade.realized_pnl_inr == pytest.approx((200.0 - 100.0) * _QTY)
 
     # Excel written
     assert out.exists()

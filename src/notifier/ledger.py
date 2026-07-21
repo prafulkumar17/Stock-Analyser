@@ -35,6 +35,37 @@ logger = logging.getLogger(__name__)
 TRADE_SIZE_INR = float(os.getenv("LEDGER_TRADE_SIZE_INR", "10000"))
 STARTING_CAPITAL_INR = float(os.getenv("LEDGER_STARTING_CAPITAL_INR", "1000000"))
 
+# Risk-based sizing: each trade is sized so the loss at its stop equals
+# RISK_PER_TRADE_INR (default 1% of capital), regardless of price or stop
+# distance — so a tight-stop trade and a wide-stop trade risk the same rupees.
+# MAX_NOTIONAL_INR caps any single position (default 20% of capital) so a very
+# tight stop can't create an oversized position. This replaces the old flat
+# TRADE_SIZE_INR notional, which made some positions risk 100x others.
+RISK_PER_TRADE_INR = float(
+    os.getenv("LEDGER_RISK_PER_TRADE_INR", str(STARTING_CAPITAL_INR * 0.01))
+)
+MAX_NOTIONAL_INR = float(
+    os.getenv("LEDGER_MAX_NOTIONAL_INR", str(STARTING_CAPITAL_INR * 0.20))
+)
+
+
+def _risk_based_quantity(entry: float, stop_loss: Optional[float]) -> float:
+    """
+    Shares sized so (|entry - stop|) * qty == RISK_PER_TRADE_INR, capped so
+    qty * entry <= MAX_NOTIONAL_INR. Falls back to the flat TRADE_SIZE_INR
+    notional when there is no usable stop distance.
+    """
+    if entry <= 0:
+        return 0.0
+    risk_per_share = abs(entry - stop_loss) if stop_loss is not None else 0.0
+    if risk_per_share > 0:
+        qty = RISK_PER_TRADE_INR / risk_per_share
+    else:
+        qty = TRADE_SIZE_INR / entry
+    if qty * entry > MAX_NOTIONAL_INR:
+        qty = MAX_NOTIONAL_INR / entry
+    return qty
+
 # Fallback exit-level band, derived off the ACTUAL fill price when the brain's
 # own levels are missing or land on the wrong side of the fill. 1:2 risk/reward.
 REPAIR_STOP_PCT = float(os.getenv("LEDGER_REPAIR_STOP_PCT", "0.03"))
@@ -128,7 +159,6 @@ class PaperTradeLedger:
         if existing is not None:
             return existing
 
-        quantity = TRADE_SIZE_INR / current_price if current_price > 0 else 0.0
         expires_at = (datetime.utcnow()
                       + timedelta(days=call.time_horizon_days or 5))
         stop_loss, target_price = _orient_levels_by_direction(
@@ -139,6 +169,9 @@ class PaperTradeLedger:
         stop_loss, target_price = _ensure_oriented_levels(
             call.direction, current_price, stop_loss, target_price,
         )
+        # Size by risk now that the stop is finalized: equal rupee risk per trade.
+        quantity = _risk_based_quantity(current_price, stop_loss)
+        notional = quantity * current_price
         try:
             validate_exit_levels(stop_loss, target_price)
         except MissingExitLevelsError as e:
@@ -168,7 +201,7 @@ class PaperTradeLedger:
             tier=call.tier_depth,
             conflict_bucket=call.tier_conflict,
             generated_by=call.generated_by,
-            notional_inr=TRADE_SIZE_INR,
+            notional_inr=notional,
             entry_price=current_price,
             quantity=quantity,
             stop_loss=stop_loss,
@@ -196,6 +229,10 @@ class PaperTradeLedger:
         """
         if trade.status != "open":
             return False
+
+        # Track excursion on every observed price (before exit checks) so MFE/MAE
+        # includes the tick that triggers the exit.
+        self._update_excursion(trade, current_price)
 
         # 1. Target hit (close AT target — optimistic execution per spec)
         if trade.target_price is not None:
@@ -245,6 +282,15 @@ class PaperTradeLedger:
         if direction == "BUY":
             return (exit_p - entry) * qty
         return (entry - exit_p) * qty  # SELL or REVERSE
+
+    def _update_excursion(self, trade: PaperTrade, current_price: float) -> None:
+        """Update max favorable / adverse excursion from the current price."""
+        pnl = self._pnl_inr(trade.direction, trade.entry_price,
+                            current_price, trade.quantity)
+        if trade.mfe_inr is None or pnl > trade.mfe_inr:
+            trade.mfe_inr = pnl
+        if trade.mae_inr is None or pnl < trade.mae_inr:
+            trade.mae_inr = pnl
 
     def _close(self, trade: PaperTrade, exit_price: float, reason: str) -> None:
         pnl = self._pnl_inr(trade.direction, trade.entry_price, exit_price,

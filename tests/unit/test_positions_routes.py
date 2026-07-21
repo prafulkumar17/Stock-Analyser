@@ -157,9 +157,10 @@ def test_post_writes_equity_result_row(client, in_memory_db, monkeypatch):
     assert "RSI up" in changes
 
 
-def test_post_mf_position_gets_note_no_llm(client, in_memory_db, monkeypatch):
+def test_post_unsupported_asset_class_is_skipped(client, in_memory_db, monkeypatch):
+    """asset_class values outside equity/option (e.g. legacy 'mf' rows) are
+    silently excluded from analysis — no LLM call, no result row."""
     _make_trade(in_memory_db, asset_class="mf")
-    # _analyse_one must NOT be called for MF
     called = []
     monkeypatch.setattr(
         "src.api.positions_routes._analyse_one",
@@ -168,12 +169,14 @@ def test_post_mf_position_gets_note_no_llm(client, in_memory_db, monkeypatch):
 
     r = client.post("/positions/analyse")
     job_id = r.json()["job_id"]
-    assert called == [], "MF positions must not trigger _analyse_one"
+    assert called == [], "unsupported asset classes must not trigger _analyse_one"
 
-    row = in_memory_db.query(PositionAnalysisResult).filter_by(run_id=job_id).first()
-    assert row.note == "Re-analysis not supported for MF positions"
-    assert row.action is None
-    assert row.updated_conviction is None
+    results = in_memory_db.query(PositionAnalysisResult).filter_by(run_id=job_id).all()
+    assert results == []
+
+    run = in_memory_db.query(PositionAnalysisRun).filter_by(run_id=job_id).first()
+    assert run.status == "completed"
+    assert run.completed_positions == 0
 
 
 def test_post_option_position_uses_option_underlying(client, in_memory_db, monkeypatch):

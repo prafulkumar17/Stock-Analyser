@@ -273,39 +273,6 @@ def _render_open_options(rows: list[dict]) -> str:
     return f"<table class='grid'><thead>{head}</thead><tbody>{''.join(body)}</tbody></table>"
 
 
-def _render_open_mf(rows: list[dict]) -> str:
-    mfs = [r for r in rows if r.get("status") == "open"]
-    if not mfs:
-        return "<p class='empty'>No open mutual-fund positions.</p>"
-    head = (
-        "<tr>"
-        "<th>Scheme</th><th>Category</th><th>Picked</th>"
-        "<th class='r'>Sharpe</th><th class='r'>Entry NAV</th>"
-        "<th class='r'>Cur NAV</th><th class='r'>Units</th>"
-        "<th class='r'>Days</th><th class='r'>P&amp;L ₹</th><th class='r'>%</th>"
-        "</tr>"
-    )
-    body = []
-    for r in mfs:
-        pnl = r.get("pnl_inr"); pct = r.get("pnl_pct")
-        body.append(
-            "<tr>"
-            f"<td><strong>{_e(r.get('scheme_name') or r.get('scheme_code'))}</strong>"
-            f"<div class='sub'>{_e(r.get('scheme_code'))}</div></td>"
-            f"<td>{_e(r.get('category') or '—')}</td>"
-            f"<td>{_e(_dt(r.get('picked_at')))}</td>"
-            f"<td class='r'>{_num(r.get('sharpe_at_pick'))}</td>"
-            f"<td class='r'>{_num(r.get('entry_nav'))}</td>"
-            f"<td class='r'><strong>{_num(r.get('current_nav'))}</strong></td>"
-            f"<td class='r'>{_num(r.get('units'), 4)}</td>"
-            f"<td class='r'>{_e(r.get('days_held'))}</td>"
-            f"<td class='r {_pnl_class(pnl)}'>{_inr(pnl)}</td>"
-            f"<td class='r {_pnl_class(pct)}'>{_pct(pct)}</td>"
-            "</tr>"
-        )
-    return f"<table class='grid'><thead>{head}</thead><tbody>{''.join(body)}</tbody></table>"
-
-
 def _render_open_commodity(rows: list[dict]) -> str:
     cm = [r for r in rows if (r.get("asset_class") or "") == "commodity"
           or (r.get("ticker") or "").startswith("MCX_")]
@@ -607,11 +574,9 @@ section h2 {
 .subtabs #st-eq:hover, .subtabs #st-opt:hover { color: var(--text); }
 .subtabs #st-eq:checked  ~ .labels label[for=st-eq]  { color: var(--accent); border-color: var(--accent); }
 .subtabs #st-opt:checked ~ .labels label[for=st-opt] { color: var(--accent); border-color: var(--accent); }
-.subtabs #st-mf:checked  ~ .labels label[for=st-mf]  { color: var(--accent); border-color: var(--accent); }
 .subtabs #st-cm:checked  ~ .labels label[for=st-cm]  { color: var(--accent); border-color: var(--accent); }
 .subtabs #st-eq:checked  ~ .panels #sp-eq,
 .subtabs #st-opt:checked ~ .panels #sp-opt,
-.subtabs #st-mf:checked  ~ .panels #sp-mf,
 .subtabs #st-cm:checked  ~ .panels #sp-cm { display: block; }
 
 /* Tables */
@@ -664,7 +629,6 @@ def _render_page(sheets: dict[str, list[dict]]) -> str:
     cell_rows = sheets.get("Per-Cell Summary", [])
     equity_rows = sheets.get("Daily Equity Curve", [])
     options_rows = sheets.get("Options", [])
-    mf_rows = sheets.get("MF Picks", [])
 
     summary = _render_summary(equity_rows)
 
@@ -673,18 +637,15 @@ def _render_page(sheets: dict[str, list[dict]]) -> str:
         "<div class='subtabs'>"
         "<input type='radio' name='ac' id='st-eq' checked>"
         "<input type='radio' name='ac' id='st-opt'>"
-        "<input type='radio' name='ac' id='st-mf'>"
         "<input type='radio' name='ac' id='st-cm'>"
         "<div class='labels'>"
         "<label for='st-eq'>Equity</label>"
         "<label for='st-opt'>Options</label>"
-        "<label for='st-mf'>Mutual Funds</label>"
         "<label for='st-cm'>Commodity</label>"
         "</div>"
         "<div class='panels'>"
         f"<div class='sub-panel' id='sp-eq'>{_render_open_equity(open_rows)}</div>"
         f"<div class='sub-panel' id='sp-opt'>{_render_open_options(options_rows)}</div>"
-        f"<div class='sub-panel' id='sp-mf'>{_render_open_mf(mf_rows)}</div>"
         f"<div class='sub-panel' id='sp-cm'>{_render_open_commodity(open_rows)}</div>"
         "</div></div>"
     )

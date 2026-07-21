@@ -3,8 +3,10 @@ commodity_option_emit_job — every 5 min.
 commodity_proactive_job — first Monday of each month at 09:30 IST.
 
 Translates high-conviction MCX_GOLD / MCX_CRUDE BrainCalls into commodity
-option positions (Goldm / Crudeoilm minis), and opens monthly straddles on
-each commodity on the first Monday of the month.
+option position PROPOSALS (Goldm / Crudeoilm minis), and proposes monthly
+straddles on each commodity on the first Monday of the month. Approval
+(src/options/approval.py) is what actually opens a leg as a PaperTrade, at a
+fresh premium and the MCX evening-session (23:30 IST) expiry.
 
 Mirrors src/options/translation_job.py and src/options/proactive_job.py
 but with commodity-specific specs and the brain-emits-the-underlying
@@ -17,16 +19,18 @@ from typing import Optional
 from uuid import uuid4
 
 from src.data.database import (
-    BrainCall, PaperTrade, SessionLocal, SchedulerJobRun,
+    BrainCall, PaperTrade, SessionLocal, SchedulerJobRun, TradeProposal,
 )
 from src.options.chain_fetcher import (
     get_underlying_spot, get_option_premium, get_option_snapshot,
     OptionSnapshot,
 )
 from src.options.strike_picker import pick_atm_strike, pick_expiry
-from src.options.ledger_helpers import open_option_trade
+from src.options.ledger_helpers import OPTION_LOTS_PER_TRADE
+from src.options.levels import compute_option_levels, default_atr_pct_for_underlying
+from src.options.proposals import create_proposal
 from src.ledger.allocation_guard import can_open
-from src.broker import paper_broker
+from src.notifier.trade_guard import flush_rejections
 
 
 logger = logging.getLogger(__name__)
@@ -49,12 +53,31 @@ def _is_high_conviction_commodity(call: BrainCall) -> bool:
 
 
 def _has_open_option(db, underlying, strike, expiry, option_type) -> bool:
-    return db.query(PaperTrade).filter_by(
+    """True if this exact contract already has an open trade OR a pending
+    proposal awaiting approval — either way a duplicate would be redundant.
+
+    Proposals no longer auto-open a PaperTrade (Task C4), so the open-trade
+    check alone would let the same contract get re-proposed every run until
+    someone approves/rejects it; the pending-proposal check restores the
+    original cooldown/dedup guarantee.
+    """
+    if db.query(PaperTrade).filter_by(
         option_underlying=underlying,
         option_strike=strike,
         option_expiry=expiry,
         option_type=option_type,
         status="open",
+    ).first() is not None:
+        return True
+    pending_ids = [c[0] for c in db.query(BrainCall.call_id).filter_by(
+        option_underlying=underlying, option_strike=strike,
+        option_expiry=expiry, option_type=option_type, asset_class="option",
+    ).all()]
+    if not pending_ids:
+        return False
+    return db.query(TradeProposal).filter(
+        TradeProposal.call_id.in_(pending_ids),
+        TradeProposal.status == "pending",
     ).first() is not None
 
 
@@ -130,9 +153,9 @@ def commodity_option_emit_job():
                     continue
                 premium = snapshot.premium
 
-                # Allocation guard — option notional = premium * lot_size * lots(=1)
+                # Allocation guard — option notional = premium * lot_size * lots
                 if not can_open(db, asset_class="option",
-                                notional=premium * lot_size):
+                                notional=premium * lot_size * OPTION_LOTS_PER_TRADE):
                     skipped_cap += 1
                     logger.info(
                         "[commodity_emit] option cap exceeded; skipping %s",
@@ -142,6 +165,11 @@ def commodity_option_emit_job():
 
                 synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
                                 f"{expiry.isoformat()}")
+                opt_stop, opt_target = compute_option_levels(
+                    entry=premium,
+                    delta=snapshot.delta,
+                    underlying_atr_pct=default_atr_pct_for_underlying(underlying),
+                )
                 option_call = BrainCall(
                     call_id=uuid4().hex,
                     article_id=f"option-commodity-{call.call_id}",
@@ -149,8 +177,8 @@ def commodity_option_emit_job():
                     direction="BUY",
                     entry_price=f"premium {premium:.2f}",
                     entry_window="now",
-                    stop_loss=None,
-                    target_price=None,
+                    stop_loss=opt_stop,
+                    target_price=opt_target,
                     time_horizon_days=(expiry - today).days,
                     reasoning=(f"Commodity option emit for {call.ticker} {call.direction} "
                                f"({call.tier_conflict}, conv {call.conviction:.2f})"),
@@ -172,17 +200,24 @@ def commodity_option_emit_job():
                     option_strike=float(strike),
                     option_expiry=expiry,
                     option_lot_size=lot_size,
-                    option_lots=1,
+                    option_lots=OPTION_LOTS_PER_TRADE,
                     straddle_id=None,
                 )
                 db.add(option_call)
                 try:
-                    trade = open_option_trade(
-                        db, option_call,
-                        premium=premium, lot_size=lot_size, lots=1,
-                        straddle_id=None, snapshot=snapshot,
+                    # create_proposal commits internally, atomically committing
+                    # BOTH the BrainCall add and the TradeProposal insert.
+                    # Approval (src/options/approval.py) is what actually opens
+                    # the trade — at a fresh premium, not this one.
+                    summary = (f"{option_call.option_underlying} "
+                               f"{option_call.option_strike} {option_call.option_type} "
+                               f"{option_call.option_expiry:%d-%b}")
+                    proposal = create_proposal(
+                        db, option_call, proposed_entry_price=premium,
+                        instrument_summary=summary, segment="MCX",
                     )
-                    paper_broker.mirror_open(trade)
+                    if proposal is None:
+                        continue
                     emitted += 1
                 except Exception:
                     db.rollback()
@@ -207,6 +242,7 @@ def commodity_option_emit_job():
         run.finished_at = datetime.utcnow()
         db.commit()
         db.close()
+        flush_rejections("commodity_option_emit")
 
 
 def _monthly_expiry(underlying: str, today: date) -> Optional[date]:
@@ -238,10 +274,17 @@ def _monthly_expiry(underlying: str, today: date) -> Optional[date]:
 def _emit_proactive_leg(db, *, source_ticker, underlying, strike, expiry,
                         option_type, premium, lot_size, straddle_id,
                         snapshot: OptionSnapshot = None) -> None:
-    """Create BrainCall + PaperTrade for one leg of a commodity straddle (atomic)."""
+    """Create BrainCall + TradeProposal for one leg of a commodity straddle
+    (atomic). Approval (src/options/approval.py) is what actually opens the
+    trade, at a fresh premium — not this job."""
     synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
                     f"{expiry.isoformat()}")
     today = date.today()
+    opt_stop, opt_target = compute_option_levels(
+        entry=premium,
+        delta=snapshot.delta if snapshot is not None else None,
+        underlying_atr_pct=default_atr_pct_for_underlying(underlying),
+    )
     bc = BrainCall(
         call_id=uuid4().hex,
         article_id=f"option-commodity-proactive-{straddle_id}-{option_type}",
@@ -249,7 +292,7 @@ def _emit_proactive_leg(db, *, source_ticker, underlying, strike, expiry,
         direction="BUY",
         entry_price=f"premium {premium:.2f}",
         entry_window="market open",
-        stop_loss=None, target_price=None,
+        stop_loss=opt_stop, target_price=opt_target,
         time_horizon_days=(expiry - today).days,
         reasoning=(f"Proactive monthly straddle: {underlying} {strike} "
                    f"{option_type} expiring {expiry.isoformat()} "
@@ -266,14 +309,16 @@ def _emit_proactive_leg(db, *, source_ticker, underlying, strike, expiry,
         option_strike=float(strike),
         option_expiry=expiry,
         option_lot_size=lot_size,
-        option_lots=1,
+        option_lots=OPTION_LOTS_PER_TRADE,
         straddle_id=straddle_id,
     )
     db.add(bc)
     try:
-        open_option_trade(db, bc, premium=premium, lot_size=lot_size,
-                          lots=1, straddle_id=straddle_id,
-                          snapshot=snapshot)
+        # create_proposal commits internally, atomically committing BOTH the
+        # BrainCall add and the TradeProposal insert.
+        summary = f"{underlying} {strike} {option_type} {expiry:%d-%b}"
+        create_proposal(db, bc, proposed_entry_price=premium,
+                        instrument_summary=summary, segment="MCX")
     except Exception:
         db.rollback()
         raise
@@ -311,9 +356,9 @@ def commodity_proactive_job():
                     if snap is None or snap.premium <= 0:
                         continue
                     premium = snap.premium
-                    # Allocation guard — per-leg notional = premium * lot_size * lots(=1)
+                    # Allocation guard — per-leg notional = premium * lot_size * lots
                     if not can_open(db, asset_class="option",
-                                    notional=premium * lot_size):
+                                    notional=premium * lot_size * OPTION_LOTS_PER_TRADE):
                         logger.info(
                             "[commodity_proactive] cap exceeded for %s leg %s; skipping",
                             underlying, option_type,
@@ -343,3 +388,4 @@ def commodity_proactive_job():
         run.finished_at = datetime.utcnow()
         db.commit()
         db.close()
+        flush_rejections("commodity_proactive")

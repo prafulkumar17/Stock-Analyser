@@ -20,6 +20,7 @@ from src.api.analysis_routes import router as analysis_router
 from src.api.portfolio_data_routes import router as portfolio_data_router
 from src.api.portfolio_route import router as portfolio_router
 from src.api.positions_routes import router as positions_router
+from src.api.proposals_routes import router as proposals_router
 from src.api.stock_routes import router as stock_router
 from src.data.database import init_db
 from src.scheduler.routes import router as scheduler_router
@@ -50,6 +51,7 @@ app.include_router(scheduler_router)
 app.include_router(positions_router)
 app.include_router(portfolio_router)
 app.include_router(portfolio_data_router)
+app.include_router(proposals_router)
 
 
 @app.on_event("startup")
