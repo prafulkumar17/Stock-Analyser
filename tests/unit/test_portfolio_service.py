@@ -189,6 +189,34 @@ def test_summary_today_pnl_is_realized_plus_unrealized_delta(ledger_path: str):
     assert snap.summary.today_pnl_inr == pytest.approx(-150.0, rel=1e-3)
 
 
+def test_summary_shows_starting_capital_when_no_equity_history(
+    tmp_path: Path, monkeypatch
+):
+    """A funded-but-idle portfolio (no trades, empty equity curve) reports its
+    starting capital as cash/equity, not ₹0."""
+    monkeypatch.setattr("src.notifier.ledger.STARTING_CAPITAL_INR", 1_000_000.0)
+    wb = Workbook()
+    wb.remove(wb.active)
+    wb.create_sheet("Open Positions").append([
+        "trade_id", "ticker", "direction", "entry_price", "quantity",
+        "notional_inr", "current_price", "unrealized_pnl_inr",
+        "unrealized_pnl_pct", "days_open",
+    ])
+    wb.create_sheet("Daily Equity Curve").append([
+        "date", "realized_pnl_today", "unrealized_pnl_total", "cash_inr",
+        "open_positions_mtm", "portfolio_equity",
+        "pct_return_today", "cumulative_return", "drawdown_from_peak",
+    ])
+    p = tmp_path / "fresh.xlsx"
+    wb.save(p)
+
+    snap = load_holdings_snapshot(str(p))
+    assert snap is not None
+    assert snap.summary.n_open == 0
+    assert snap.summary.cash_inr == pytest.approx(1_000_000.0)
+    assert snap.summary.portfolio_equity_inr == pytest.approx(1_000_000.0)
+
+
 def test_holdings_handles_missing_optional_columns(tmp_path: Path):
     """Service must not raise if a sheet lacks an optional column."""
     wb = Workbook()
