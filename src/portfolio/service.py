@@ -302,8 +302,16 @@ def _summary_from(
     pct_today = _f(last.get("pct_return_today"))
     cumret = _f(last.get("cumulative_return"))
     drawdown = _f(last.get("drawdown_from_peak"))
-    cash = _f(last.get("cash_inr"))
-    equity = _f(last.get("portfolio_equity"))
+    if equity_curve:
+        cash = _f(last.get("cash_inr"))
+        equity = _f(last.get("portfolio_equity"))
+    else:
+        # Fresh portfolio: the equity curve has no rows until the first trade
+        # opens. Show the funded baseline (capital minus deployed cash) rather
+        # than ₹0 so an idle-but-funded account reads correctly.
+        from src.notifier.ledger import STARTING_CAPITAL_INR
+        cash = STARTING_CAPITAL_INR - invested
+        equity = cash + current_value
     as_of = _date(last.get("date"))
 
     if prev is not None:
