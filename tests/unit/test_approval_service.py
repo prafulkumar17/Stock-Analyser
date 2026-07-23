@@ -265,6 +265,24 @@ def test_daily_cap_blocks_after_limit(in_memory_db, monkeypatch):
     assert prop.status == "pending"
 
 
+def test_daily_cap_disabled_when_zero(in_memory_db, monkeypatch):
+    """MAX_NEW_TRADES_PER_DAY <= 0 disables the daily throttle — capital only."""
+    db = in_memory_db
+    monkeypatch.setattr(approval, "MAX_NEW_TRADES_PER_DAY", 0)  # unlimited/day
+    monkeypatch.setattr(approval, "CAPITAL_INR", 1_000_000.0)
+    monkeypatch.setattr(approval, "MAX_NOTIONAL_INR", 50_000.0)
+    monkeypatch.setattr(approval, "get_close_price", lambda t: 250.0)
+    now = datetime.utcnow()
+    for i in range(30):  # 30 already opened TODAY, tiny notional
+        _seed_open_trade(db, i, 1_000.0, now)
+    db.commit()
+
+    call = _make_equity_call(db, call_id="cnew", stop_loss=240.0, target_price=270.0)
+    prop = _make_pending_proposal(db, call, asset_class="equity", entry=248.0)
+    res = approval.approve_proposal(db, prop.proposal_id)
+    assert res.ok is True and res.trade_id  # no daily limit → opens on capital alone
+
+
 def test_allows_more_than_ten_concurrent_when_capital_and_daily_ok(in_memory_db, monkeypatch):
     """Trade count is no longer the limit: >10 concurrent is fine within capital."""
     db = in_memory_db
