@@ -48,7 +48,7 @@ def check_for_reverse(
     if open_opposite is None:
         return None
 
-    llm = _llm_provider.get_llm()
+    llm = _llm_provider.get_llm_for_reasoning()
 
     user_prompt = f"""ORIGINAL THESIS:
   Asset: {open_opposite.asset}
