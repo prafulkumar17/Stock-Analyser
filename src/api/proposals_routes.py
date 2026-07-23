@@ -3,7 +3,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from src.data.database import get_db
-from src.options.approval import approve_proposal, reject_proposal, open_slots_available, MAX_OPEN_TRADES
+from src.options.approval import (
+    approve_proposal, reject_proposal, open_slots_available, MAX_OPEN_TRADES,
+    MAX_NEW_TRADES_PER_DAY, CAPITAL_INR, invested_inr, opened_today,
+)
 from src.options.proposals import list_pending
 
 router = APIRouter(prefix="/proposals", tags=["proposals"])
@@ -28,7 +31,17 @@ def get_proposals(db: Session = Depends(get_db)):
 @router.get("/slots")
 def get_slots(db: Session = Depends(get_db)):
     avail = open_slots_available(db)
-    return {"max": MAX_OPEN_TRADES, "open": MAX_OPEN_TRADES - avail, "available": avail}
+    invested = invested_inr(db)
+    return {
+        # Legacy keys (concurrent-count ceiling) kept for the existing UI.
+        "max": MAX_OPEN_TRADES, "open": MAX_OPEN_TRADES - avail, "available": avail,
+        # The real limits: capital deployed + daily new-trade throttle.
+        "capital_inr": CAPITAL_INR,
+        "invested_inr": round(invested, 2),
+        "deployed_pct": round(invested / CAPITAL_INR * 100, 1) if CAPITAL_INR else 0.0,
+        "opened_today": opened_today(db),
+        "daily_cap": MAX_NEW_TRADES_PER_DAY,
+    }
 
 
 @router.post("/{proposal_id}/approve")
