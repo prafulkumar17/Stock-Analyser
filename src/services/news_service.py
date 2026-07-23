@@ -1,6 +1,10 @@
 """
 News Service — fetches financial news for a given stock.
-Primary: Finnhub | Secondary: NewsAPI | Tertiary: Moneycontrol | Fallback: yfinance
+Primary: Finnhub (live) | Secondary: Moneycontrol | Fallback: yfinance
+
+NewsAPI was removed: its free tier delays articles by 24h and caps at 100/day,
+so it only added stale, rate-limited data behind Finnhub's live feed. Finnhub
+(free, real-time) is the primary source.
 """
 import os
 from datetime import datetime, timedelta
@@ -12,7 +16,6 @@ from src.services.moneycontrol_service import get_mc_news_for_ticker
 load_dotenv()
 
 FINNHUB_API_KEY = os.getenv("FINNHUB_API_KEY", "")
-NEWS_API_KEY = os.getenv("NEWS_API_KEY", "")
 
 
 def get_news_finnhub(ticker: str, days_back: int = 30) -> list:
@@ -56,44 +59,6 @@ def get_news_finnhub(ticker: str, days_back: int = 30) -> list:
         return []
 
 
-def get_news_newsapi(query: str, days_back: int = 30) -> list:
-    """
-    Fetch news articles from NewsAPI.
-    """
-    if not NEWS_API_KEY:
-        return []
-
-    from_date = (datetime.now() - timedelta(days=days_back)).strftime("%Y-%m-%d")
-
-    try:
-        resp = httpx.get(
-            "https://newsapi.org/v2/everything",
-            params={
-                "q": f"{query} stock",
-                "from": from_date,
-                "sortBy": "relevancy",
-                "pageSize": 20,
-                "apiKey": NEWS_API_KEY,
-            },
-            timeout=15,
-        )
-        data = resp.json()
-        articles = data.get("articles", [])
-
-        return [
-            {
-                "title": a.get("title", ""),
-                "summary": a.get("description", ""),
-                "source": a.get("source", {}).get("name", ""),
-                "url": a.get("url", ""),
-                "publication_date": a.get("publishedAt", ""),
-            }
-            for a in articles
-        ]
-    except Exception:
-        return []
-
-
 def get_news_yfinance(ticker: str, days_back: int = 30) -> list:
     """
     Fallback: fetch news from yfinance.
@@ -121,17 +86,10 @@ def get_news_yfinance(ticker: str, days_back: int = 30) -> list:
 
 def get_company_news(ticker: str, days_back: int = 30) -> list:
     """
-    Unified news fetcher. Tries Finnhub → NewsAPI → Moneycontrol → yfinance fallback.
+    Unified news fetcher. Tries Finnhub (live) → Moneycontrol → yfinance fallback.
     """
-    # Try Finnhub first
+    # Try Finnhub first (real-time, free)
     articles = get_news_finnhub(ticker, days_back)
-    if articles:
-        return articles
-
-    # Try NewsAPI
-    # Use a cleaner query string (strip exchange suffix)
-    clean_name = ticker.replace(".NS", "").replace(".BO", "")
-    articles = get_news_newsapi(clean_name, days_back)
     if articles:
         return articles
 
