@@ -211,3 +211,73 @@ def test_reject_marks_rejected(in_memory_db):
     prop = _make_pending_proposal(db, call, asset_class="equity", entry=100.0)
     assert approval.reject_proposal(db, prop.proposal_id) is True
     assert prop.status == "rejected"
+
+
+# --- Capital cash gate + daily new-trade throttle -----------------------------
+
+from datetime import datetime  # noqa: E402
+
+
+def _seed_open_trade(db, i, notional, opened_at):
+    db.add(PaperTrade(
+        trade_id=f"seed{i}", call_id=f"seedcall{i}", ticker="X.NS",
+        direction="BUY", status="open", asset_class="equity",
+        entry_price=100.0, quantity=notional / 100.0, notional_inr=notional,
+        opened_at=opened_at,
+    ))
+
+
+def test_cash_gate_blocks_when_capital_deployed(in_memory_db, monkeypatch):
+    """No new trade once deployed capital + one max-notional slot exceeds capital."""
+    db = in_memory_db
+    monkeypatch.setattr(approval, "CAPITAL_INR", 1_000_000.0)
+    monkeypatch.setattr(approval, "MAX_NOTIONAL_INR", 50_000.0)
+    monkeypatch.setattr(approval, "get_close_price", lambda t: 250.0)
+    # 10 old trades summing to ₹9.6L invested → 9.6L + 0.5L > 10L → blocked
+    old = datetime(2020, 1, 1)
+    for i in range(10):
+        _seed_open_trade(db, i, 96_000.0, old)
+    db.commit()
+
+    call = _make_equity_call(db, call_id="cnew")
+    prop = _make_pending_proposal(db, call, asset_class="equity", entry=100.0)
+    res = approval.approve_proposal(db, prop.proposal_id)
+    assert res.ok is False and "capital" in res.reason.lower()
+    assert prop.status == "pending"
+
+
+def test_daily_cap_blocks_after_limit(in_memory_db, monkeypatch):
+    """Once the daily new-trade cap is hit, further approvals are blocked."""
+    db = in_memory_db
+    monkeypatch.setattr(approval, "MAX_NEW_TRADES_PER_DAY", 3)
+    monkeypatch.setattr(approval, "CAPITAL_INR", 1_000_000.0)
+    monkeypatch.setattr(approval, "MAX_NOTIONAL_INR", 50_000.0)
+    monkeypatch.setattr(approval, "get_close_price", lambda t: 250.0)
+    now = datetime.utcnow()
+    for i in range(3):  # 3 opened today, cap is 3
+        _seed_open_trade(db, i, 1_000.0, now)
+    db.commit()
+
+    call = _make_equity_call(db, call_id="cnew")
+    prop = _make_pending_proposal(db, call, asset_class="equity", entry=100.0)
+    res = approval.approve_proposal(db, prop.proposal_id)
+    assert res.ok is False and "daily" in res.reason.lower()
+    assert prop.status == "pending"
+
+
+def test_allows_more_than_ten_concurrent_when_capital_and_daily_ok(in_memory_db, monkeypatch):
+    """Trade count is no longer the limit: >10 concurrent is fine within capital."""
+    db = in_memory_db
+    monkeypatch.setattr(approval, "MAX_NEW_TRADES_PER_DAY", 100)
+    monkeypatch.setattr(approval, "CAPITAL_INR", 1_000_000.0)
+    monkeypatch.setattr(approval, "MAX_NOTIONAL_INR", 50_000.0)
+    monkeypatch.setattr(approval, "get_close_price", lambda t: 250.0)
+    old = datetime(2020, 1, 1)
+    for i in range(12):  # 12 already open (past the old 10 cap), tiny notional
+        _seed_open_trade(db, i, 1_000.0, old)
+    db.commit()
+
+    call = _make_equity_call(db, call_id="cnew", stop_loss=240.0, target_price=270.0)
+    prop = _make_pending_proposal(db, call, asset_class="equity", entry=248.0)
+    res = approval.approve_proposal(db, prop.proposal_id)
+    assert res.ok is True and res.trade_id  # 13th trade opens fine

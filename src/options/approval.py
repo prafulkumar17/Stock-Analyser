@@ -8,14 +8,22 @@ from sqlalchemy.orm import Session
 
 from src.broker import paper_broker
 from src.data.database import BrainCall, PaperTrade, TradeProposal
-from src.notifier.ledger import PaperTradeLedger
+from src.notifier.ledger import (
+    PaperTradeLedger, STARTING_CAPITAL_INR, MAX_NOTIONAL_INR,
+)
 from src.notifier.price_fetcher import get_close_price  # equity/commodity spot
 from src.options.chain_fetcher import get_option_snapshot
 from src.options.ledger_helpers import open_option_trade
 from src.options.levels import compute_option_levels, default_atr_pct_for_underlying
 
 logger = logging.getLogger(__name__)
-MAX_OPEN_TRADES = int(os.getenv("MAX_OPEN_TRADES", "10"))
+
+# Exposure is governed by CAPITAL (the cash gate) plus a daily new-trade
+# throttle — not an arbitrary concurrent-trade count. MAX_OPEN_TRADES stays only
+# as a high safety ceiling; the cash gate is the real limit on total exposure.
+MAX_OPEN_TRADES = int(os.getenv("MAX_OPEN_TRADES", "100"))
+MAX_NEW_TRADES_PER_DAY = int(os.getenv("MAX_NEW_TRADES_PER_DAY", "10"))
+CAPITAL_INR = STARTING_CAPITAL_INR
 
 
 @dataclass
@@ -28,6 +36,27 @@ class ApprovalResult:
 def open_slots_available(db: Session) -> int:
     n_open = db.query(PaperTrade).filter_by(status="open").count()
     return MAX_OPEN_TRADES - n_open
+
+
+def invested_inr(db: Session) -> float:
+    """Total notional currently deployed across all open trades."""
+    total = 0.0
+    for t in db.query(PaperTrade).filter_by(status="open").all():
+        n = t.notional_inr
+        if n is None:
+            try:
+                n = (t.quantity or 0) * float(t.entry_price or 0)
+            except (TypeError, ValueError):
+                n = 0.0
+        total += n or 0.0
+    return total
+
+
+def opened_today(db: Session, now: datetime | None = None) -> int:
+    """Number of trades opened since the start of the current UTC day."""
+    now = now or datetime.utcnow()
+    start = datetime(now.year, now.month, now.day)
+    return db.query(PaperTrade).filter(PaperTrade.opened_at >= start).count()
 
 
 def _open_equity(db: Session, call: BrainCall) -> PaperTrade | None:
@@ -65,6 +94,15 @@ def approve_proposal(db: Session, proposal_id: str) -> ApprovalResult:
         return ApprovalResult(False, "proposal not found")
     if p.status != "pending":
         return ApprovalResult(False, f"proposal is {p.status}")
+    # Daily new-trade throttle — limits churn, not the size of the book.
+    if opened_today(db) >= MAX_NEW_TRADES_PER_DAY:
+        return ApprovalResult(
+            False, f"daily new-trade cap reached ({MAX_NEW_TRADES_PER_DAY})")
+    # Portfolio cash gate — never deploy more than capital. Reserve one
+    # max-notional slot so the incoming trade can't push total past capital.
+    if invested_inr(db) + MAX_NOTIONAL_INR > CAPITAL_INR:
+        return ApprovalResult(False, "capital fully deployed (cash cap)")
+    # High safety ceiling on concurrent trades (cash gate is the real limit).
     if open_slots_available(db) <= 0:
         return ApprovalResult(False, f"open-trade cap reached ({MAX_OPEN_TRADES})")
 
