@@ -29,7 +29,13 @@ def _default_nifty_closes() -> list[float]:
     data = yf.download("^NSEI", period="6mo", progress=False)
     if data is None or data.empty:
         return []
-    return [float(x) for x in data["Close"].dropna().tolist()]
+    close = data["Close"]
+    # yfinance now returns multi-index columns even for a single ticker, so
+    # data["Close"] can be a DataFrame (ndim 2) rather than a Series. Collapse
+    # it to the single close column before listing.
+    if getattr(close, "ndim", 1) == 2:
+        close = close.iloc[:, 0]
+    return [float(x) for x in close.dropna().tolist()]
 
 
 def market_regime_bullish(
