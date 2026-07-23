@@ -94,8 +94,9 @@ def approve_proposal(db: Session, proposal_id: str) -> ApprovalResult:
         return ApprovalResult(False, "proposal not found")
     if p.status != "pending":
         return ApprovalResult(False, f"proposal is {p.status}")
-    # Daily new-trade throttle — limits churn, not the size of the book.
-    if opened_today(db) >= MAX_NEW_TRADES_PER_DAY:
+    # Optional daily new-trade throttle (churn limit). A value <= 0 disables it,
+    # leaving CAPITAL (the cash gate below) as the only limit on how much trades.
+    if MAX_NEW_TRADES_PER_DAY > 0 and opened_today(db) >= MAX_NEW_TRADES_PER_DAY:
         return ApprovalResult(
             False, f"daily new-trade cap reached ({MAX_NEW_TRADES_PER_DAY})")
     # Portfolio cash gate — never deploy more than capital. Reserve one
