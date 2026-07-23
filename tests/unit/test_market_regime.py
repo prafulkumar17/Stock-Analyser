@@ -1,5 +1,31 @@
 """Tests for the NIFTY market-regime filter."""
+import pandas as pd
+
+import src.analysis.market_regime as mr
 from src.analysis.market_regime import market_regime_bullish
+
+
+def test_default_closes_handles_yfinance_multiindex(monkeypatch):
+    """yfinance now returns multi-index columns -> data['Close'] is a DataFrame,
+    not a Series. The fetch must still extract a flat list of closes."""
+    cols = pd.MultiIndex.from_tuples([("Close", "^NSEI"), ("Open", "^NSEI")])
+    df = pd.DataFrame(
+        [[100.0, 99.0], [101.0, 100.0], [102.0, 101.0]], columns=cols,
+    )
+    monkeypatch.setattr("yfinance.download", lambda *a, **k: df)
+    assert mr._default_nifty_closes() == [100.0, 101.0, 102.0]
+
+
+def test_default_closes_handles_flat_columns(monkeypatch):
+    """Older single-index shape (data['Close'] is a Series) still works."""
+    df = pd.DataFrame({"Close": [100.0, 101.0, 102.0], "Open": [99.0, 100.0, 101.0]})
+    monkeypatch.setattr("yfinance.download", lambda *a, **k: df)
+    assert mr._default_nifty_closes() == [100.0, 101.0, 102.0]
+
+
+def test_default_closes_empty_when_no_data(monkeypatch):
+    monkeypatch.setattr("yfinance.download", lambda *a, **k: pd.DataFrame())
+    assert mr._default_nifty_closes() == []
 
 
 def test_bullish_when_last_close_above_ma():
