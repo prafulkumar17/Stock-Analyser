@@ -41,6 +41,18 @@ OPENROUTER_RPM = int(os.getenv("OPENROUTER_RPM", "18"))
 GEMINI_RPM = int(os.getenv("GEMINI_RPM", "25"))
 
 
+# Per-role model tiering (env-configurable). Tier B default: the trade-deciding
+# calls (ripple expansion, decision, reverse trigger) run a stronger "reasoning"
+# model, while narrative/sentiment agents stay on the cheap model. Flip any tier
+# via env without code changes, e.g. GEMINI_MODEL_REASONING=gemini-3.5-flash to
+# A/B a bigger model on the deciders.
+MODEL_DEFAULT = os.getenv("GEMINI_MODEL_DEFAULT", "gemini-2.5-flash-lite").strip()
+MODEL_REASONING = os.getenv("GEMINI_MODEL_REASONING", "gemini-3.5-flash-lite").strip()
+MODEL_SUMMARIZATION = os.getenv(
+    "GEMINI_MODEL_SUMMARIZATION", "gemini-2.5-flash-lite"
+).strip()
+
+
 # Per-provider buckets — independent so OpenRouter exhaustion doesn't gate
 # Gemini fallback calls and vice versa.
 _openrouter_bucket = TokenBucket(
@@ -60,6 +72,44 @@ def _build_openrouter_llm(temperature: float):
         openai_api_base=OPENROUTER_BASE_URL,
         temperature=temperature,
     )
+
+
+def _content_to_text(content) -> str:
+    """
+    Normalize an LLM message's `content` to a plain string.
+
+    Gemini 2.5 returns `content` as a str, but Gemini 3.x returns a list of
+    content-part dicts (e.g. [{'type': 'text', 'text': '...', 'extras': {...}}]).
+    Every caller parses a string (json.loads, regex, .strip()), so flatten list
+    content to its concatenated text parts. Non-text parts are ignored.
+    """
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for part in content:
+            if isinstance(part, dict):
+                text = part.get("text")
+                if text is not None:
+                    parts.append(text)
+            elif isinstance(part, str):
+                parts.append(part)
+        return "".join(parts)
+    return str(content)
+
+
+def _normalize_message(result):
+    """Coerce a chat-message result's `.content` to a string, in place.
+
+    Leaves non-message results (e.g. bare strings in tests) untouched.
+    """
+    content = getattr(result, "content", None)
+    if content is not None and not isinstance(content, str):
+        try:
+            result.content = _content_to_text(content)
+        except Exception:  # pragma: no cover - defensive; never fail the call
+            pass
+    return result
 
 
 def _build_gemini_llm(model: str, temperature: float):
@@ -116,7 +166,7 @@ class RoutedLLM:
         primary_err: Optional[Exception] = None
         if self._primary is not None:
             try:
-                return self._primary.invoke(messages)
+                return _normalize_message(self._primary.invoke(messages))
             except Exception as e:
                 primary_err = e
                 logger.warning(
@@ -126,7 +176,7 @@ class RoutedLLM:
                 )
         if self._fallback is not None:
             try:
-                return self._fallback.invoke(messages)
+                return _normalize_message(self._fallback.invoke(messages))
             except Exception as e:
                 raise BrainRateLimitedError(
                     f"Both LLM providers failed. "
@@ -137,14 +187,16 @@ class RoutedLLM:
         )
 
 
-def get_llm(model: str = "gemini-2.5-flash-lite", temperature: float = 0.3):
+def get_llm(model: Optional[str] = None, temperature: float = 0.3):
     """
     Returns a RoutedLLM that prefers Gemini and falls back to OpenRouter.
 
-    The `model` parameter names the Gemini (primary) model — OpenRouter's
-    fallback model id comes from OPENROUTER_MODEL env var. This preserves the
-    existing call-site signature.
+    The `model` parameter names the Gemini (primary) model; when omitted it
+    defaults to MODEL_DEFAULT (the cheap tier). OpenRouter's fallback model id
+    comes from OPENROUTER_MODEL env var. This preserves the existing call-site
+    signature (callers may still pass an explicit model).
     """
+    model = model or MODEL_DEFAULT
     primary = _build_gemini_llm(model, temperature)
     fallback = _build_openrouter_llm(temperature)
     if primary is None and fallback is None:
@@ -161,10 +213,19 @@ def get_llm(model: str = "gemini-2.5-flash-lite", temperature: float = 0.3):
 
 
 def get_llm_for_reasoning(temperature: float = 0.2):
-    """Lower-temperature LLM for the Decision Agent's investment recs."""
-    return get_llm(temperature=temperature)
+    """
+    Premium-tier LLM for the trade-deciding calls — ripple expansion, the
+    BUY/SELL decision (equity + MCX), and the reverse trigger. Model comes from
+    MODEL_REASONING (default gemini-3.5-flash-lite). Lower temperature for
+    steadier judgement.
+    """
+    return get_llm(model=MODEL_REASONING, temperature=temperature)
 
 
 def get_llm_for_summarization(temperature: float = 0.4):
-    """Slightly-higher-temperature LLM for the News Agent's sentiment."""
-    return get_llm(temperature=temperature)
+    """
+    Cheap-tier LLM for narrative/sentiment agents (news sentiment, etc.). Model
+    comes from MODEL_SUMMARIZATION (default gemini-2.5-flash-lite). Slightly
+    higher temperature for readable prose.
+    """
+    return get_llm(model=MODEL_SUMMARIZATION, temperature=temperature)

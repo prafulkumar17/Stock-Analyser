@@ -54,7 +54,7 @@ def expand_ripples(article: Article) -> RippleGraph:
     Run one LLM call to expand an article into a 3-tier ripple graph.
     Applies branching caps and conviction pruning in code after the LLM responds.
     """
-    llm = _llm_provider.get_llm()
+    llm = _llm_provider.get_llm_for_reasoning()
 
     user_prompt = f"""ARTICLE:
 TITLE: {article.title}
