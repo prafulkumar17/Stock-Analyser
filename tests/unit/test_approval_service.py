@@ -231,7 +231,7 @@ def test_cash_gate_blocks_when_capital_deployed(in_memory_db, monkeypatch):
     """No new trade once deployed capital + one max-notional slot exceeds capital."""
     db = in_memory_db
     monkeypatch.setattr(approval, "CAPITAL_INR", 1_000_000.0)
-    monkeypatch.setattr(approval, "MAX_NOTIONAL_INR", 50_000.0)
+    monkeypatch.setattr(approval, "MAX_TRADE_VALUE_INR", 50_000.0)
     monkeypatch.setattr(approval, "get_close_price", lambda t: 250.0)
     # 10 old trades summing to ₹9.6L invested → 9.6L + 0.5L > 10L → blocked
     old = datetime(2020, 1, 1)
@@ -251,7 +251,7 @@ def test_daily_cap_blocks_after_limit(in_memory_db, monkeypatch):
     db = in_memory_db
     monkeypatch.setattr(approval, "MAX_NEW_TRADES_PER_DAY", 3)
     monkeypatch.setattr(approval, "CAPITAL_INR", 1_000_000.0)
-    monkeypatch.setattr(approval, "MAX_NOTIONAL_INR", 50_000.0)
+    monkeypatch.setattr(approval, "MAX_TRADE_VALUE_INR", 50_000.0)
     monkeypatch.setattr(approval, "get_close_price", lambda t: 250.0)
     now = datetime.utcnow()
     for i in range(3):  # 3 opened today, cap is 3
@@ -270,7 +270,7 @@ def test_daily_cap_disabled_when_zero(in_memory_db, monkeypatch):
     db = in_memory_db
     monkeypatch.setattr(approval, "MAX_NEW_TRADES_PER_DAY", 0)  # unlimited/day
     monkeypatch.setattr(approval, "CAPITAL_INR", 1_000_000.0)
-    monkeypatch.setattr(approval, "MAX_NOTIONAL_INR", 50_000.0)
+    monkeypatch.setattr(approval, "MAX_TRADE_VALUE_INR", 50_000.0)
     monkeypatch.setattr(approval, "get_close_price", lambda t: 250.0)
     now = datetime.utcnow()
     for i in range(30):  # 30 already opened TODAY, tiny notional
@@ -288,7 +288,7 @@ def test_allows_more_than_ten_concurrent_when_capital_and_daily_ok(in_memory_db,
     db = in_memory_db
     monkeypatch.setattr(approval, "MAX_NEW_TRADES_PER_DAY", 100)
     monkeypatch.setattr(approval, "CAPITAL_INR", 1_000_000.0)
-    monkeypatch.setattr(approval, "MAX_NOTIONAL_INR", 50_000.0)
+    monkeypatch.setattr(approval, "MAX_TRADE_VALUE_INR", 50_000.0)
     monkeypatch.setattr(approval, "get_close_price", lambda t: 250.0)
     old = datetime(2020, 1, 1)
     for i in range(12):  # 12 already open (past the old 10 cap), tiny notional
@@ -299,3 +299,21 @@ def test_allows_more_than_ten_concurrent_when_capital_and_daily_ok(in_memory_db,
     prop = _make_pending_proposal(db, call, asset_class="equity", entry=248.0)
     res = approval.approve_proposal(db, prop.proposal_id)
     assert res.ok is True and res.trade_id  # 13th trade opens fine
+
+
+def test_book_holds_many_small_trades_with_10k_reservation(in_memory_db, monkeypatch):
+    """With a ₹10k reservation, ₹10L capital admits new trades well past 8 open."""
+    db = in_memory_db
+    monkeypatch.setattr(approval, "MAX_NEW_TRADES_PER_DAY", 0)      # daily cap off
+    monkeypatch.setattr(approval, "CAPITAL_INR", 1_000_000.0)
+    monkeypatch.setattr(approval, "MAX_TRADE_VALUE_INR", 10_000.0)
+    monkeypatch.setattr(approval, "get_close_price", lambda t: 250.0)
+    old = datetime(2020, 1, 1)
+    for i in range(20):  # 20 open x ₹10k = ₹2L deployed, far below capital
+        _seed_open_trade(db, i, 10_000.0, old)
+    db.commit()
+
+    call = _make_equity_call(db, call_id="cnew", stop_loss=240.0, target_price=270.0)
+    prop = _make_pending_proposal(db, call, asset_class="equity", entry=248.0)
+    res = approval.approve_proposal(db, prop.proposal_id)
+    assert res.ok is True and res.trade_id

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from src.broker import paper_broker
 from src.data.database import BrainCall, PaperTrade, TradeProposal
 from src.notifier.ledger import (
-    PaperTradeLedger, STARTING_CAPITAL_INR, MAX_NOTIONAL_INR,
+    PaperTradeLedger, STARTING_CAPITAL_INR, MAX_TRADE_VALUE_INR,
 )
 from src.notifier.price_fetcher import get_close_price  # equity/commodity spot
 from src.options.chain_fetcher import get_option_snapshot
@@ -100,8 +100,8 @@ def approve_proposal(db: Session, proposal_id: str) -> ApprovalResult:
         return ApprovalResult(
             False, f"daily new-trade cap reached ({MAX_NEW_TRADES_PER_DAY})")
     # Portfolio cash gate — never deploy more than capital. Reserve one
-    # max-notional slot so the incoming trade can't push total past capital.
-    if invested_inr(db) + MAX_NOTIONAL_INR > CAPITAL_INR:
+    # max-trade-value slot so the incoming trade can't push total past capital.
+    if invested_inr(db) + MAX_TRADE_VALUE_INR > CAPITAL_INR:
         return ApprovalResult(False, "capital fully deployed (cash cap)")
     # High safety ceiling on concurrent trades (cash gate is the real limit).
     if open_slots_available(db) <= 0:
