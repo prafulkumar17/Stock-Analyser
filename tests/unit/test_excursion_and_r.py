@@ -11,9 +11,6 @@ def test_evaluate_exit_tracks_mfe_and_mae(in_memory_db, monkeypatch):
     db = in_memory_db
     monkeypatch.setattr(ledgermod.paper_broker, "mirror_open", lambda t: None)
     monkeypatch.setattr(ledgermod.paper_broker, "mirror_close", lambda *a, **k: None)
-    monkeypatch.setattr(ledgermod, "RISK_PER_TRADE_INR", 1000.0)
-    monkeypatch.setattr(ledgermod, "MAX_NOTIONAL_INR", 1_000_000.0)
-
     bc = BrainCall(call_id="c1", article_id="a1", ticker="X.NS", direction="BUY",
                    tier_depth=1, tier_conflict="Confirmed", conviction=0.9,
                    hour_bucket=9, stop_loss=90.0, target_price=130.0,
@@ -21,16 +18,16 @@ def test_evaluate_exit_tracks_mfe_and_mae(in_memory_db, monkeypatch):
     db.add(bc); db.commit()
 
     ledger = PaperTradeLedger(db)
-    t = ledger.open_trade(bc, current_price=100.0)  # risk 10/sh -> qty 100
-    assert t.quantity == 100.0
+    t = ledger.open_trade(bc, current_price=100.0)  # floor(10000/100)=100, cap 50
+    assert t.quantity == 50
 
-    # favorable move to 108 (no exit; target is 130): MFE = (108-100)*100 = 800
+    # favorable move to 108 (no exit; target is 130): MFE = (108-100)*50 = 400
     assert ledger.evaluate_exit(t, current_price=108.0) is False
-    # adverse move to 95 (no exit; stop is 90): MAE = (95-100)*100 = -500
+    # adverse move to 95 (no exit; stop is 90): MAE = (95-100)*50 = -250
     assert ledger.evaluate_exit(t, current_price=95.0) is False
 
-    assert t.mfe_inr == 800.0
-    assert t.mae_inr == -500.0
+    assert t.mfe_inr == 400.0
+    assert t.mae_inr == -250.0
 
 
 def _rt(entry, stop, qty, pnl, mfe, mae):

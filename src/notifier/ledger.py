@@ -48,23 +48,23 @@ MAX_NOTIONAL_INR = float(
     os.getenv("LEDGER_MAX_NOTIONAL_INR", str(STARTING_CAPITAL_INR * 0.20))
 )
 
+# Value-capped sizing (replaces risk-based sizing for equity): each equity
+# trade buys min(MAX_QTY, floor(MAX_TRADE_VALUE_INR / price)) whole shares, so
+# no position exceeds MAX_TRADE_VALUE_INR of notional. Decouples size from the
+# stop distance and from the arbitrary share price.
+MAX_TRADE_VALUE_INR = float(os.getenv("LEDGER_MAX_TRADE_VALUE_INR", "10000"))
+MAX_QTY = int(os.getenv("LEDGER_MAX_QTY", "50"))
 
-def _risk_based_quantity(entry: float, stop_loss: Optional[float]) -> float:
-    """
-    Shares sized so (|entry - stop|) * qty == RISK_PER_TRADE_INR, capped so
-    qty * entry <= MAX_NOTIONAL_INR. Falls back to the flat TRADE_SIZE_INR
-    notional when there is no usable stop distance.
+
+def _value_capped_quantity(entry: float) -> int:
+    """Whole shares: min(MAX_QTY, floor(MAX_TRADE_VALUE_INR / entry)).
+
+    Returns 0 when entry <= 0 or one share already exceeds MAX_TRADE_VALUE_INR;
+    the caller (open_trade) treats 0 as "skip this trade".
     """
     if entry <= 0:
-        return 0.0
-    risk_per_share = abs(entry - stop_loss) if stop_loss is not None else 0.0
-    if risk_per_share > 0:
-        qty = RISK_PER_TRADE_INR / risk_per_share
-    else:
-        qty = TRADE_SIZE_INR / entry
-    if qty * entry > MAX_NOTIONAL_INR:
-        qty = MAX_NOTIONAL_INR / entry
-    return qty
+        return 0
+    return min(MAX_QTY, int(MAX_TRADE_VALUE_INR // entry))
 
 # Fallback exit-level band, derived off the ACTUAL fill price when the brain's
 # own levels are missing or land on the wrong side of the fill. 1:2 risk/reward.
@@ -169,8 +169,14 @@ class PaperTradeLedger:
         stop_loss, target_price = _ensure_oriented_levels(
             call.direction, current_price, stop_loss, target_price,
         )
-        # Size by risk now that the stop is finalized: equal rupee risk per trade.
-        quantity = _risk_based_quantity(current_price, stop_loss)
+        # Value-capped sizing: fixed ₹ ceiling per trade, whole shares.
+        quantity = _value_capped_quantity(current_price)
+        if quantity <= 0:
+            logger.info(
+                "[ledger] skip %s — 1 share > max trade value (price=%.2f)",
+                call.ticker, current_price,
+            )
+            return None
         notional = quantity * current_price
         try:
             validate_exit_levels(stop_loss, target_price)
