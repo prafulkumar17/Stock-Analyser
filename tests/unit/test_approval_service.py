@@ -302,18 +302,37 @@ def test_allows_more_than_ten_concurrent_when_capital_and_daily_ok(in_memory_db,
 
 
 def test_book_holds_many_small_trades_with_10k_reservation(in_memory_db, monkeypatch):
-    """With a ₹10k reservation, ₹10L capital admits new trades well past 8 open."""
+    """
+    Discriminates the shrunk ₹10k reservation from the old ₹2L one.
+
+    Seed 85 open trades x ₹10k = ₹8.5L invested against ₹10L capital, so:
+      - old ₹2L reservation:  850k + 200k = 1.05M > 1M  -> blocked
+      - new ₹10k reservation: 850k +  10k = 860k <= 1M  -> admitted
+    At the old test's ₹2L-invested seed, even the OLD reservation would have
+    passed (400k < 1M), so it never proved the fix. This seed sits exactly on
+    the boundary where only the shrunk reservation clears the gate.
+    """
     db = in_memory_db
     monkeypatch.setattr(approval, "MAX_NEW_TRADES_PER_DAY", 0)      # daily cap off
     monkeypatch.setattr(approval, "CAPITAL_INR", 1_000_000.0)
-    monkeypatch.setattr(approval, "MAX_TRADE_VALUE_INR", 10_000.0)
     monkeypatch.setattr(approval, "get_close_price", lambda t: 250.0)
     old = datetime(2020, 1, 1)
-    for i in range(20):  # 20 open x ₹10k = ₹2L deployed, far below capital
+    for i in range(85):  # 85 open x ₹10k = ₹8.5L deployed
         _seed_open_trade(db, i, 10_000.0, old)
     db.commit()
 
-    call = _make_equity_call(db, call_id="cnew", stop_loss=240.0, target_price=270.0)
-    prop = _make_pending_proposal(db, call, asset_class="equity", entry=248.0)
-    res = approval.approve_proposal(db, prop.proposal_id)
-    assert res.ok is True and res.trade_id
+    # Assertion B (the discriminator) first, so the trade opened by
+    # Assertion A doesn't shift invested capital out from under this check.
+    # Same ₹8.5L invested state, but under the OLD ₹2L reservation -> blocked.
+    monkeypatch.setattr(approval, "MAX_TRADE_VALUE_INR", 200_000.0)
+    call_block = _make_equity_call(db, call_id="cnew-block", stop_loss=240.0, target_price=270.0)
+    prop_block = _make_pending_proposal(db, call_block, asset_class="equity", entry=248.0)
+    res_block = approval.approve_proposal(db, prop_block.proposal_id)
+    assert res_block.ok is False and "capital" in res_block.reason.lower()
+
+    # Same ₹8.5L invested state, but under the NEW ₹10k reservation -> admitted.
+    monkeypatch.setattr(approval, "MAX_TRADE_VALUE_INR", 10_000.0)
+    call_admit = _make_equity_call(db, call_id="cnew-admit", stop_loss=240.0, target_price=270.0)
+    prop_admit = _make_pending_proposal(db, call_admit, asset_class="equity", entry=248.0)
+    res_admit = approval.approve_proposal(db, prop_admit.proposal_id)
+    assert res_admit.ok is True and res_admit.trade_id
