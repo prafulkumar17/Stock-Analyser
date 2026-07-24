@@ -321,6 +321,18 @@ class PaperTradeLedger:
         self._close(trade, exit_price=current_price, reason="closed_reverse")
         paper_broker.mirror_close(trade, exit_reason="reverse")
 
+    def close_for_model_reset(self, trade: PaperTrade, current_price: float) -> None:
+        """Flatten a trade for a one-time sizing-model reset.
+
+        Uses status/reason "closed_model_reset", which is intentionally NOT in
+        performance_report.CLOSED_STATUSES, so these closes are excluded from the
+        strategy scorecard.
+        """
+        if trade.status != "open":
+            return
+        self._close(trade, exit_price=current_price, reason="closed_model_reset")
+        paper_broker.mirror_close(trade, exit_reason="model_reset")
+
     def close_for_thesis_exit(self, trade: PaperTrade, current_price: float) -> None:
         """Close a trade because position_analyser returned EXIT."""
         if trade.status != "open":
