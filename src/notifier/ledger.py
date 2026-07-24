@@ -176,6 +176,17 @@ class PaperTradeLedger:
                 "[ledger] skip %s — 1 share > max trade value (price=%.2f)",
                 call.ticker, current_price,
             )
+            record_rejection(
+                asset_class=call.asset_class or "equity",
+                ticker=call.ticker,
+                reason=f"1 share exceeds max trade value (price={current_price:.2f})",
+                context={
+                    "call_id": call.call_id,
+                    "direction": call.direction,
+                    "generated_by": call.generated_by,
+                    "price": current_price,
+                },
+            )
             return None
         notional = quantity * current_price
         try:

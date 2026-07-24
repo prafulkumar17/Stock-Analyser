@@ -51,3 +51,17 @@ def test_open_trade_skips_when_one_share_over_budget(in_memory_db, monkeypatch):
     call = _call(db, stop_loss=11500.0, target_price=13000.0)
     t = PaperTradeLedger(db).open_trade(call, current_price=12000.0)
     assert t is None
+
+
+def test_open_trade_over_budget_records_rejection(in_memory_db, monkeypatch):
+    from src.notifier import trade_guard
+
+    db = in_memory_db
+    monkeypatch.setattr(ledgermod.paper_broker, "mirror_open", lambda t: None)
+    trade_guard._REJECTIONS.clear()
+    call = _call(db, stop_loss=11500.0, target_price=13000.0)
+    t = PaperTradeLedger(db).open_trade(call, current_price=12000.0)
+    assert t is None
+    assert len(trade_guard._REJECTIONS) == 1
+    assert "max trade value" in trade_guard._REJECTIONS[0]["reason"]
+    trade_guard._REJECTIONS.clear()
