@@ -11,6 +11,9 @@ def test_evaluate_exit_tracks_mfe_and_mae(in_memory_db, monkeypatch):
     db = in_memory_db
     monkeypatch.setattr(ledgermod.paper_broker, "mirror_open", lambda t: None)
     monkeypatch.setattr(ledgermod.paper_broker, "mirror_close", lambda *a, **k: None)
+    monkeypatch.setattr(ledgermod, "MAX_STOP_PCT", 0.99)
+    monkeypatch.setattr(ledgermod, "MIN_STOP_PCT", 0.0)
+    monkeypatch.setattr(ledgermod, "MAX_TARGET_PCT", 0.99)
     bc = BrainCall(call_id="c1", article_id="a1", ticker="X.NS", direction="BUY",
                    tier_depth=1, tier_conflict="Confirmed", conviction=0.9,
                    hour_bucket=9, stop_loss=90.0, target_price=130.0,

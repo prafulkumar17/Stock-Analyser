@@ -71,6 +71,38 @@ def _value_capped_quantity(entry: float) -> int:
 REPAIR_STOP_PCT = float(os.getenv("LEDGER_REPAIR_STOP_PCT", "0.03"))
 REPAIR_TARGET_PCT = float(os.getenv("LEDGER_REPAIR_TARGET_PCT", "0.06"))
 
+# Level clamp: cap how wide a stop/target may sit off the ACTUAL fill. Tighter
+# brain levels pass through untouched; wider ones are pulled in. A minimum stop
+# distance guards against near-zero stops that instant-close. Each side clamps
+# independently, so risk:reward may drift from 1:2 — intended.
+MAX_STOP_PCT = float(os.getenv("LEDGER_MAX_STOP_PCT", "0.03"))
+MIN_STOP_PCT = float(os.getenv("LEDGER_MIN_STOP_PCT", "0.01"))
+MAX_TARGET_PCT = float(os.getenv("LEDGER_MAX_TARGET_PCT", "0.06"))
+
+
+def _clamp_levels(
+    direction: str, fill: Optional[float],
+    stop_loss: Optional[float], target_price: Optional[float],
+) -> tuple[Optional[float], Optional[float]]:
+    """Clamp stop/target distance off `fill` for BUY/SELL trades.
+
+    Stop distance is bounded to [MIN_STOP_PCT, MAX_STOP_PCT]; target distance is
+    capped at MAX_TARGET_PCT. Levels are re-derived on the correct side of the
+    fill for the direction. Non-BUY/SELL directions (REVERSE) are returned
+    unchanged — they do not auto-exit on price.
+    """
+    if direction not in ("BUY", "SELL") or fill is None or fill <= 0:
+        return stop_loss, target_price
+    if stop_loss is not None:
+        dist = max(MIN_STOP_PCT, min(abs(fill - stop_loss) / fill, MAX_STOP_PCT))
+        stop_loss = round(
+            fill * (1 - dist) if direction == "BUY" else fill * (1 + dist), 2)
+    if target_price is not None:
+        dist = min(abs(target_price - fill) / fill, MAX_TARGET_PCT)
+        target_price = round(
+            fill * (1 + dist) if direction == "BUY" else fill * (1 - dist), 2)
+    return stop_loss, target_price
+
 
 def _orient_levels_by_direction(
     direction: str, entry: float,
@@ -167,6 +199,10 @@ class PaperTradeLedger:
         # Repair missing/wrong-side BUY/SELL levels off the actual fill so every
         # trade opens with an oriented exit plan (preserving correct levels).
         stop_loss, target_price = _ensure_oriented_levels(
+            call.direction, current_price, stop_loss, target_price,
+        )
+        # Clamp exit levels to a tight band off the fill (keeps tighter levels).
+        stop_loss, target_price = _clamp_levels(
             call.direction, current_price, stop_loss, target_price,
         )
         # Value-capped sizing: fixed ₹ ceiling per trade, whole shares.
