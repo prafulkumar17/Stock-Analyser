@@ -7,8 +7,11 @@ pseudo-trade lifecycle.
 
 Key invariants:
 - One PaperTrade per BrainCall (UNIQUE constraint on call_id)
-- Fixed sizing: TRADE_SIZE_INR per trade (₹10K)
-- Quantity = notional / entry_price (fractional shares allowed in paper trading)
+- Value-capped sizing: qty = min(MAX_QTY, floor(MAX_TRADE_VALUE_INR / price))
+  whole shares; notional = qty * entry_price. A trade is skipped (returns
+  None) when one share alone exceeds MAX_TRADE_VALUE_INR (qty caps to 0).
+- Stop/target levels are clamped to a band off the actual fill price
+  (see _clamp_levels) after orientation/repair.
 - Exit prices: stop hit -> close AT stop, target hit -> close AT target,
                time expired or REVERSE -> close at current price
 """
@@ -35,12 +38,10 @@ logger = logging.getLogger(__name__)
 TRADE_SIZE_INR = float(os.getenv("LEDGER_TRADE_SIZE_INR", "10000"))
 STARTING_CAPITAL_INR = float(os.getenv("LEDGER_STARTING_CAPITAL_INR", "1000000"))
 
-# Risk-based sizing: each trade is sized so the loss at its stop equals
-# RISK_PER_TRADE_INR (default 1% of capital), regardless of price or stop
-# distance — so a tight-stop trade and a wide-stop trade risk the same rupees.
-# MAX_NOTIONAL_INR caps any single position (default 20% of capital) so a very
-# tight stop can't create an oversized position. This replaces the old flat
-# TRADE_SIZE_INR notional, which made some positions risk 100x others.
+# RISK_PER_TRADE_INR / MAX_NOTIONAL_INR: retained for backward compatibility
+# (other modules/tests still reference them) but no longer used for equity
+# sizing — value-capped sizing (MAX_TRADE_VALUE_INR / MAX_QTY below) replaced
+# risk-based sizing for that purpose.
 RISK_PER_TRADE_INR = float(
     os.getenv("LEDGER_RISK_PER_TRADE_INR", str(STARTING_CAPITAL_INR * 0.01))
 )
@@ -180,11 +181,16 @@ class PaperTradeLedger:
 
     def open_trade(self, call: BrainCall, current_price: float) -> Optional[PaperTrade]:
         """
-        Create a paper-trade for the given call, sized at TRADE_SIZE_INR.
+        Create a paper-trade for the given call, sized via value-capped sizing:
+        qty = min(MAX_QTY, floor(MAX_TRADE_VALUE_INR / current_price)) whole
+        shares, notional = qty * current_price. Stop/target levels are
+        oriented, repaired, and clamped off the actual fill before the trade
+        is recorded.
         Idempotent on call_id — returns existing trade if already opened.
 
-        Returns None if the call is missing stop_loss or target_price; the
-        rejection is buffered for the per-job summary email.
+        Returns None (recording a rejection) if the call is missing
+        stop_loss/target_price, or if one share alone exceeds
+        MAX_TRADE_VALUE_INR (quantity caps to 0, so the trade is skipped).
         """
         existing = (self.db.query(PaperTrade)
                        .filter_by(call_id=call.call_id).first())

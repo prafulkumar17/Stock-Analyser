@@ -9,7 +9,7 @@ import pytest
 from src.data.database import BrainCall, PaperTrade
 from src.notifier import trade_guard
 from src.notifier.ledger import (
-    PaperTradeLedger, TRADE_SIZE_INR,
+    PaperTradeLedger,
 )
 
 
