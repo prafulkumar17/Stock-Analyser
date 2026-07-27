@@ -10,6 +10,7 @@ from datetime import datetime
 
 import pytest
 
+import src.notifier.ledger as ledgermod
 from src.data.database import BrainCall, PaperTrade
 from src.notifier.ledger import PaperTradeLedger, _orient_levels_by_direction
 
@@ -87,9 +88,14 @@ def _seed_call(db, direction, stop_loss, target_price, ticker="TEST.NS"):
     return bc
 
 
-def test_open_trade_swaps_inverted_sell_levels(in_memory_db):
+def test_open_trade_swaps_inverted_sell_levels(in_memory_db, monkeypatch):
     """The exact bug-class from production: SELL TATASTEEL @ 220 with
     target=240 (above), stop=208 (below) → must persist target=208, stop=240."""
+    # Wide-clamp: this test asserts the orientation swap, not the width clamp
+    # (Task 2) — isolate it from that unrelated concern.
+    monkeypatch.setattr(ledgermod, "MAX_STOP_PCT", 0.99)
+    monkeypatch.setattr(ledgermod, "MIN_STOP_PCT", 0.0)
+    monkeypatch.setattr(ledgermod, "MAX_TARGET_PCT", 0.99)
     bc = _seed_call(in_memory_db, direction="SELL",
                     stop_loss=208.0, target_price=240.0, ticker="TATASTEEL.NS")
     ledger = PaperTradeLedger(in_memory_db)
@@ -103,7 +109,11 @@ def test_open_trade_swaps_inverted_sell_levels(in_memory_db):
     assert t.stop_loss == 240.0
 
 
-def test_open_trade_leaves_correct_sell_levels_alone(in_memory_db):
+def test_open_trade_leaves_correct_sell_levels_alone(in_memory_db, monkeypatch):
+    # Wide-clamp: isolate from the Task 2 width clamp (see comment above).
+    monkeypatch.setattr(ledgermod, "MAX_STOP_PCT", 0.99)
+    monkeypatch.setattr(ledgermod, "MIN_STOP_PCT", 0.0)
+    monkeypatch.setattr(ledgermod, "MAX_TARGET_PCT", 0.99)
     bc = _seed_call(in_memory_db, direction="SELL",
                     stop_loss=240.0, target_price=200.0)
     ledger = PaperTradeLedger(in_memory_db)

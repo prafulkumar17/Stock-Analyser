@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 
+import src.notifier.ledger as ledgermod
 from src.brain.rate_limiter import BrainRateLimitedError
 from src.brain.schemas import PerAssetSnapshot
 from src.data.database import BrainCall, PaperTrade, SchedulerJobRun
@@ -239,6 +240,13 @@ def test_reeval_reverses_opens_opposite_direction_trade(
 ):
     """REVERSE verdict — a new opposite-direction trade is opened."""
     from src.notifier.jobs import thesis_reeval_job
+    # This test asserts the REVERSE direction-flip logic, not the Task 2
+    # stop/target width clamp — the snapshot's recommended levels here (stop
+    # +9.5%, target -19% off the 105 flip price) are intentionally wide and
+    # would otherwise be pulled in by the clamp's default 3%/6% bands.
+    monkeypatch.setattr(ledgermod, "MAX_STOP_PCT", 0.99)
+    monkeypatch.setattr(ledgermod, "MIN_STOP_PCT", 0.0)
+    monkeypatch.setattr(ledgermod, "MAX_TARGET_PCT", 0.99)
     call, trade = _seed_call_and_trade(
         in_memory_db, call_id="c1", ticker="TCS.NS",
         direction="BUY", entry=100.0,

@@ -9,7 +9,7 @@ import pytest
 from src.data.database import BrainCall, PaperTrade
 from src.notifier import trade_guard
 from src.notifier.ledger import (
-    PaperTradeLedger, TRADE_SIZE_INR,
+    PaperTradeLedger,
 )
 
 
@@ -41,17 +41,13 @@ def test_open_trade_creates_paper_trade_row(in_memory_db):
     ledger = PaperTradeLedger(in_memory_db)
     trade = ledger.open_trade(call, current_price=3800.0)
 
-    from src.notifier.ledger import _risk_based_quantity
-
     assert trade.call_id == "c1"
     assert trade.ticker == "TCS.NS"
     assert trade.direction == "BUY"
     assert trade.entry_price == 3800.0
-    # Risk-based sizing: qty derived from the (entry, stop) distance, notional
-    # is qty * entry (no longer a flat TRADE_SIZE_INR).
-    expected_qty = _risk_based_quantity(3800.0, trade.stop_loss)
-    assert trade.quantity == expected_qty
-    assert trade.notional_inr == pytest.approx(expected_qty * 3800.0, rel=1e-9)
+    # Value-capped sizing: floor(10000/3800)=2 shares, notional = 2 * 3800.
+    assert trade.quantity == 2
+    assert trade.notional_inr == pytest.approx(2 * 3800.0, rel=1e-9)
     assert trade.tier == 1
     assert trade.conflict_bucket == "Confirmed"
     assert trade.sector == "IT"

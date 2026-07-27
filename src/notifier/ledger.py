@@ -7,8 +7,11 @@ pseudo-trade lifecycle.
 
 Key invariants:
 - One PaperTrade per BrainCall (UNIQUE constraint on call_id)
-- Fixed sizing: TRADE_SIZE_INR per trade (₹10K)
-- Quantity = notional / entry_price (fractional shares allowed in paper trading)
+- Value-capped sizing: qty = min(MAX_QTY, floor(MAX_TRADE_VALUE_INR / price))
+  whole shares; notional = qty * entry_price. A trade is skipped (returns
+  None) when one share alone exceeds MAX_TRADE_VALUE_INR (qty caps to 0).
+- Stop/target levels are clamped to a band off the actual fill price
+  (see _clamp_levels) after orientation/repair.
 - Exit prices: stop hit -> close AT stop, target hit -> close AT target,
                time expired or REVERSE -> close at current price
 """
@@ -35,12 +38,10 @@ logger = logging.getLogger(__name__)
 TRADE_SIZE_INR = float(os.getenv("LEDGER_TRADE_SIZE_INR", "10000"))
 STARTING_CAPITAL_INR = float(os.getenv("LEDGER_STARTING_CAPITAL_INR", "1000000"))
 
-# Risk-based sizing: each trade is sized so the loss at its stop equals
-# RISK_PER_TRADE_INR (default 1% of capital), regardless of price or stop
-# distance — so a tight-stop trade and a wide-stop trade risk the same rupees.
-# MAX_NOTIONAL_INR caps any single position (default 20% of capital) so a very
-# tight stop can't create an oversized position. This replaces the old flat
-# TRADE_SIZE_INR notional, which made some positions risk 100x others.
+# RISK_PER_TRADE_INR / MAX_NOTIONAL_INR: retained for backward compatibility
+# (other modules/tests still reference them) but no longer used for equity
+# sizing — value-capped sizing (MAX_TRADE_VALUE_INR / MAX_QTY below) replaced
+# risk-based sizing for that purpose.
 RISK_PER_TRADE_INR = float(
     os.getenv("LEDGER_RISK_PER_TRADE_INR", str(STARTING_CAPITAL_INR * 0.01))
 )
@@ -48,28 +49,60 @@ MAX_NOTIONAL_INR = float(
     os.getenv("LEDGER_MAX_NOTIONAL_INR", str(STARTING_CAPITAL_INR * 0.20))
 )
 
+# Value-capped sizing (replaces risk-based sizing for equity): each equity
+# trade buys min(MAX_QTY, floor(MAX_TRADE_VALUE_INR / price)) whole shares, so
+# no position exceeds MAX_TRADE_VALUE_INR of notional. Decouples size from the
+# stop distance and from the arbitrary share price.
+MAX_TRADE_VALUE_INR = float(os.getenv("LEDGER_MAX_TRADE_VALUE_INR", "10000"))
+MAX_QTY = int(os.getenv("LEDGER_MAX_QTY", "50"))
 
-def _risk_based_quantity(entry: float, stop_loss: Optional[float]) -> float:
-    """
-    Shares sized so (|entry - stop|) * qty == RISK_PER_TRADE_INR, capped so
-    qty * entry <= MAX_NOTIONAL_INR. Falls back to the flat TRADE_SIZE_INR
-    notional when there is no usable stop distance.
+
+def _value_capped_quantity(entry: float) -> int:
+    """Whole shares: min(MAX_QTY, floor(MAX_TRADE_VALUE_INR / entry)).
+
+    Returns 0 when entry <= 0 or one share already exceeds MAX_TRADE_VALUE_INR;
+    the caller (open_trade) treats 0 as "skip this trade".
     """
     if entry <= 0:
-        return 0.0
-    risk_per_share = abs(entry - stop_loss) if stop_loss is not None else 0.0
-    if risk_per_share > 0:
-        qty = RISK_PER_TRADE_INR / risk_per_share
-    else:
-        qty = TRADE_SIZE_INR / entry
-    if qty * entry > MAX_NOTIONAL_INR:
-        qty = MAX_NOTIONAL_INR / entry
-    return qty
+        return 0
+    return min(MAX_QTY, int(MAX_TRADE_VALUE_INR // entry))
 
 # Fallback exit-level band, derived off the ACTUAL fill price when the brain's
 # own levels are missing or land on the wrong side of the fill. 1:2 risk/reward.
 REPAIR_STOP_PCT = float(os.getenv("LEDGER_REPAIR_STOP_PCT", "0.03"))
 REPAIR_TARGET_PCT = float(os.getenv("LEDGER_REPAIR_TARGET_PCT", "0.06"))
+
+# Level clamp: cap how wide a stop/target may sit off the ACTUAL fill. Tighter
+# brain levels pass through untouched; wider ones are pulled in. A minimum stop
+# distance guards against near-zero stops that instant-close. Each side clamps
+# independently, so risk:reward may drift from 1:2 — intended.
+MAX_STOP_PCT = float(os.getenv("LEDGER_MAX_STOP_PCT", "0.03"))
+MIN_STOP_PCT = float(os.getenv("LEDGER_MIN_STOP_PCT", "0.01"))
+MAX_TARGET_PCT = float(os.getenv("LEDGER_MAX_TARGET_PCT", "0.06"))
+
+
+def _clamp_levels(
+    direction: str, fill: Optional[float],
+    stop_loss: Optional[float], target_price: Optional[float],
+) -> tuple[Optional[float], Optional[float]]:
+    """Clamp stop/target distance off `fill` for BUY/SELL trades.
+
+    Stop distance is bounded to [MIN_STOP_PCT, MAX_STOP_PCT]; target distance is
+    capped at MAX_TARGET_PCT. Levels are re-derived on the correct side of the
+    fill for the direction. Non-BUY/SELL directions (REVERSE) are returned
+    unchanged — they do not auto-exit on price.
+    """
+    if direction not in ("BUY", "SELL") or fill is None or fill <= 0:
+        return stop_loss, target_price
+    if stop_loss is not None:
+        dist = max(MIN_STOP_PCT, min(abs(fill - stop_loss) / fill, MAX_STOP_PCT))
+        stop_loss = round(
+            fill * (1 - dist) if direction == "BUY" else fill * (1 + dist), 2)
+    if target_price is not None:
+        dist = min(abs(target_price - fill) / fill, MAX_TARGET_PCT)
+        target_price = round(
+            fill * (1 + dist) if direction == "BUY" else fill * (1 - dist), 2)
+    return stop_loss, target_price
 
 
 def _orient_levels_by_direction(
@@ -148,11 +181,16 @@ class PaperTradeLedger:
 
     def open_trade(self, call: BrainCall, current_price: float) -> Optional[PaperTrade]:
         """
-        Create a paper-trade for the given call, sized at TRADE_SIZE_INR.
+        Create a paper-trade for the given call, sized via value-capped sizing:
+        qty = min(MAX_QTY, floor(MAX_TRADE_VALUE_INR / current_price)) whole
+        shares, notional = qty * current_price. Stop/target levels are
+        oriented, repaired, and clamped off the actual fill before the trade
+        is recorded.
         Idempotent on call_id — returns existing trade if already opened.
 
-        Returns None if the call is missing stop_loss or target_price; the
-        rejection is buffered for the per-job summary email.
+        Returns None (recording a rejection) if the call is missing
+        stop_loss/target_price, or if one share alone exceeds
+        MAX_TRADE_VALUE_INR (quantity caps to 0, so the trade is skipped).
         """
         existing = (self.db.query(PaperTrade)
                        .filter_by(call_id=call.call_id).first())
@@ -169,8 +207,29 @@ class PaperTradeLedger:
         stop_loss, target_price = _ensure_oriented_levels(
             call.direction, current_price, stop_loss, target_price,
         )
-        # Size by risk now that the stop is finalized: equal rupee risk per trade.
-        quantity = _risk_based_quantity(current_price, stop_loss)
+        # Clamp exit levels to a tight band off the fill (keeps tighter levels).
+        stop_loss, target_price = _clamp_levels(
+            call.direction, current_price, stop_loss, target_price,
+        )
+        # Value-capped sizing: fixed ₹ ceiling per trade, whole shares.
+        quantity = _value_capped_quantity(current_price)
+        if quantity <= 0:
+            logger.info(
+                "[ledger] skip %s — 1 share > max trade value (price=%.2f)",
+                call.ticker, current_price,
+            )
+            record_rejection(
+                asset_class=call.asset_class or "equity",
+                ticker=call.ticker,
+                reason=f"1 share exceeds max trade value (price={current_price:.2f})",
+                context={
+                    "call_id": call.call_id,
+                    "direction": call.direction,
+                    "generated_by": call.generated_by,
+                    "price": current_price,
+                },
+            )
+            return None
         notional = quantity * current_price
         try:
             validate_exit_levels(stop_loss, target_price)
@@ -267,6 +326,18 @@ class PaperTradeLedger:
             return
         self._close(trade, exit_price=current_price, reason="closed_reverse")
         paper_broker.mirror_close(trade, exit_reason="reverse")
+
+    def close_for_model_reset(self, trade: PaperTrade, current_price: float) -> None:
+        """Flatten a trade for a one-time sizing-model reset.
+
+        Uses status/reason "closed_model_reset", which is intentionally NOT in
+        performance_report.CLOSED_STATUSES, so these closes are excluded from the
+        strategy scorecard.
+        """
+        if trade.status != "open":
+            return
+        self._close(trade, exit_price=current_price, reason="closed_model_reset")
+        paper_broker.mirror_close(trade, exit_reason="model_reset")
 
     def close_for_thesis_exit(self, trade: PaperTrade, current_price: float) -> None:
         """Close a trade because position_analyser returned EXIT."""
