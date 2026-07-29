@@ -25,7 +25,7 @@ def _snap(premium: float) -> OptionSnapshot:
     # premium-ratio band — matching this test's original entry×2 target math
     # instead of pulling in unrelated Greek-aware level computation.
     return OptionSnapshot(
-        premium=premium, underlying_spot=23042.50, iv=14.0, delta=None,
+        premium=premium, underlying_spot=23042.50, iv=14.0, delta=0.5,
         gamma=None, theta=None, vega=None, oi=100000.0, volume=5000.0,
         bid=premium - 0.5, ask=premium + 0.5,
     )
@@ -93,14 +93,19 @@ def test_equity_signal_translates_to_option_and_closes_at_target(
     assert trade.entry_price == 100.0
     assert trade.quantity == float(_QTY)  # NIFTY lot size × lots-per-trade
 
-    # Now: simulate premium hitting +100% target → run MTM
+    # The target is delta-derived, not a flat multiple of entry — read it off
+    # the trade and mark just above it so the target trigger fires.
+    expected_target = trade.target_price
+    assert expected_target > 100.0
+
+    # Now: simulate the premium reaching the target → run MTM
     out = tmp_path / "ledger.xlsx"
     monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
     monkeypatch.setattr("src.notifier.jobs.LEDGER_PATH", str(out))
     # mark_to_market_job prices options via get_option_snapshot, not
     # get_option_premium — mock the function actually called.
     monkeypatch.setattr("src.notifier.jobs.get_option_snapshot",
-                        lambda u, s, e, t: _snap(215.0))  # > 200 (entry × 2)
+                        lambda u, s, e, t: _snap(expected_target + 1.0))
     # yfinance must not be called for this option (NAV/MF path was removed
     # from jobs.py entirely in an earlier, unrelated commit — get_nav no
     # longer exists there, so that half of this guard is now moot).
@@ -112,8 +117,9 @@ def test_equity_signal_translates_to_option_and_closes_at_target(
 
     in_memory_db.refresh(trade)
     assert trade.status == "closed_target"
-    assert trade.exit_price == 200.0  # closed AT target (entry × 2)
-    assert trade.realized_pnl_inr == pytest.approx((200.0 - 100.0) * _QTY)
+    assert trade.exit_price == pytest.approx(expected_target)  # closed AT target
+    assert trade.realized_pnl_inr == pytest.approx(
+        (expected_target - 100.0) * _QTY)
 
     # Excel written
     assert out.exists()

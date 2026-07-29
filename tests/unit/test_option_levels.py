@@ -1,10 +1,24 @@
-"""Tests for src/options/levels.py — greek-aware option stop/target formula."""
+"""Tests for src/options/levels.py — delta-leverage option stop/target formula
+plus the pre-trade leg validation that keeps untradeable strikes out of the book.
+"""
 import pytest
 
+from src.options.chain_fetcher import OptionSnapshot
 from src.options.levels import (
     compute_option_levels,
     default_atr_pct_for_underlying,
+    intrinsic_value,
+    validate_option_leg,
 )
+
+
+def _snap(premium, *, delta=0.5, spot=24176.65):
+    """Minimal OptionSnapshot; only premium/delta/spot matter to these tests."""
+    return OptionSnapshot(
+        premium=premium, underlying_spot=spot, iv=12.0, delta=delta,
+        gamma=None, theta=None, vega=None, oi=None, volume=None,
+        bid=None, ask=None,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -35,108 +49,189 @@ def test_default_atr_pct_none_returns_fallback():
 
 
 # --------------------------------------------------------------------------- #
-# compute_option_levels — greek-aware path
+# compute_option_levels — the delta-leverage formula
 # --------------------------------------------------------------------------- #
 
-def test_greek_aware_atm_call():
-    """Standard ATM call: delta=0.5, ATR 1% → stop ≈ entry*0.9925, target ≈ entry*1.0125."""
+def test_levels_scale_with_spot_over_premium_leverage():
+    """Delta maps underlying POINTS to premium POINTS — the band must be
+    expressed relative to premium, i.e. multiplied by spot/entry.
+
+    entry 200, delta 0.5, spot 20000, ATR 1%:
+        underlying daily move = 200 pts
+        premium daily move    = 0.5 * 200 = 100 pts = 50% of the 200 premium
+        stop   = 200 * (1 - 0.5 * 0.50) = 150
+        target = 200 * (1 + 1.0 * 0.50) = 300
+    """
+    levels = compute_option_levels(
+        entry=200.0, delta=0.5, underlying_atr_pct=0.01, underlying_spot=20000.0,
+    )
+    assert levels is not None
+    stop, target = levels
+    assert stop == pytest.approx(150.0)
+    assert target == pytest.approx(300.0)
+
+
+def test_cheap_otm_option_gets_a_wider_band_than_expensive_itm_option():
+    """Same underlying move is a far bigger % of a small premium. A 10-rupee
+    leg must not get the same band as a 700-rupee leg."""
+    cheap = compute_option_levels(
+        entry=10.0, delta=0.05, underlying_atr_pct=0.01, underlying_spot=24000.0,
+    )
+    rich = compute_option_levels(
+        entry=700.0, delta=0.90, underlying_atr_pct=0.01, underlying_spot=24000.0,
+    )
+    cheap_stop_pct = 1.0 - cheap[0] / 10.0
+    rich_stop_pct = 1.0 - rich[0] / 700.0
+    assert cheap_stop_pct > rich_stop_pct
+
+
+def test_reward_is_twice_the_risk():
+    """0.5x / 1.0x multipliers give a 1:2 risk-reward at any moneyness."""
+    entry = 176.65
     stop, target = compute_option_levels(
-        entry=100.0, delta=0.5, underlying_atr_pct=0.01,
+        entry=entry, delta=0.556, underlying_atr_pct=0.01, underlying_spot=24000.0,
     )
-    # stop  = 100 * (1 - 1.5 * 0.01 * 0.5) = 100 * 0.9925 = 99.25
-    # target = 100 * (1 + 2.5 * 0.01 * 0.5) = 100 * 1.0125 = 101.25
-    assert stop == pytest.approx(99.25)
-    assert target == pytest.approx(101.25)
+    assert (target - entry) == pytest.approx(2.0 * (entry - stop))
 
 
-def test_greek_aware_high_volatility_underlying():
-    """Crude oil 2.5% ATR, delta 0.5: stop = 100*(1 - 1.5*0.025*0.5)=100*0.98125, target=100*(1+2.5*0.025*0.5)=103.125."""
+def test_negative_delta_put_uses_absolute_value():
+    """Put delta is negative; the band must be identical to the mirrored call."""
+    put = compute_option_levels(
+        entry=200.0, delta=-0.5, underlying_atr_pct=0.01, underlying_spot=20000.0,
+    )
+    call = compute_option_levels(
+        entry=200.0, delta=0.5, underlying_atr_pct=0.01, underlying_spot=20000.0,
+    )
+    assert put == pytest.approx(call)
+
+
+def test_stop_is_floored_so_premium_never_goes_negative():
+    """Pathological leverage would drive the raw stop below zero."""
     stop, target = compute_option_levels(
-        entry=100.0, delta=0.5, underlying_atr_pct=0.025,
+        entry=100.0, delta=1.0, underlying_atr_pct=0.80, underlying_spot=100000.0,
     )
-    assert stop == pytest.approx(98.125)
-    assert target == pytest.approx(103.125)
-
-
-def test_greek_aware_negative_delta_put_uses_absolute_value():
-    """Put option has delta ≈ -0.5; formula should use |delta|."""
-    stop_put, target_put = compute_option_levels(
-        entry=100.0, delta=-0.5, underlying_atr_pct=0.01,
-    )
-    stop_call, target_call = compute_option_levels(
-        entry=100.0, delta=0.5, underlying_atr_pct=0.01,
-    )
-    assert stop_put == pytest.approx(stop_call)
-    assert target_put == pytest.approx(target_call)
-
-
-def test_greek_aware_stop_strictly_below_entry():
-    """For any positive ATR + non-zero delta, stop < entry < target."""
-    stop, target = compute_option_levels(
-        entry=200.0, delta=0.3, underlying_atr_pct=0.02,
-    )
-    assert stop < 200.0
-    assert target > 200.0
-
-
-# --------------------------------------------------------------------------- #
-# compute_option_levels — fallback paths
-# --------------------------------------------------------------------------- #
-
-def test_fallback_when_delta_is_none():
-    """No delta → fall back to flat ratio (0.5 / 2.0)."""
-    stop, target = compute_option_levels(
-        entry=100.0, delta=None, underlying_atr_pct=0.01,
-    )
-    assert stop == pytest.approx(50.0)
-    assert target == pytest.approx(200.0)
-
-
-def test_fallback_when_delta_is_zero():
-    """Zero delta (snapshot incomplete) → fall back to flat ratio."""
-    stop, target = compute_option_levels(
-        entry=100.0, delta=0.0, underlying_atr_pct=0.01,
-    )
-    assert stop == pytest.approx(50.0)
-    assert target == pytest.approx(200.0)
-
-
-def test_fallback_when_atr_is_none():
-    """No ATR → fall back to flat ratio."""
-    stop, target = compute_option_levels(
-        entry=100.0, delta=0.5, underlying_atr_pct=None,
-    )
-    assert stop == pytest.approx(50.0)
-    assert target == pytest.approx(200.0)
-
-
-def test_fallback_when_atr_is_zero():
-    """Zero ATR → fall back to flat ratio."""
-    stop, target = compute_option_levels(
-        entry=100.0, delta=0.5, underlying_atr_pct=0.0,
-    )
-    assert stop == pytest.approx(50.0)
-    assert target == pytest.approx(200.0)
-
-
-# --------------------------------------------------------------------------- #
-# Invariants
-# --------------------------------------------------------------------------- #
-
-def test_levels_are_always_positive():
-    """Even in pathological inputs, stop must remain > 0 (premiums can't be negative)."""
-    # Pathological: delta=1, ATR=80% → naive stop would go negative
-    stop, target = compute_option_levels(
-        entry=100.0, delta=1.0, underlying_atr_pct=0.80,
-    )
-    assert stop > 0
+    assert stop == pytest.approx(10.0)  # entry * _MIN_STOP_RATIO
     assert target > 100.0
 
 
-def test_zero_entry_returns_zero_levels():
-    """Degenerate input: entry=0 → both levels are 0 (no division)."""
-    stop, target = compute_option_levels(
-        entry=0.0, delta=0.5, underlying_atr_pct=0.01,
+def test_typical_atm_nifty_weekly_band_is_not_noise_width():
+    """Regression guard for the pre-fix bug: an ATM NIFTY weekly used to get a
+    0.8% stop, which stopped out on bid-ask noise. It must now be tens of %."""
+    entry = 176.65
+    stop, _ = compute_option_levels(
+        entry=entry, delta=0.556, underlying_atr_pct=0.01, underlying_spot=24000.0,
     )
-    assert stop == 0.0
-    assert target == 0.0
+    assert 0.20 < (1.0 - stop / entry) < 0.60
+
+
+# --------------------------------------------------------------------------- #
+# compute_option_levels — unusable inputs are rejected, never guessed
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("kwargs", [
+    pytest.param(dict(delta=None), id="delta_none"),
+    pytest.param(dict(delta=0.0), id="delta_zero"),
+    pytest.param(dict(underlying_atr_pct=None), id="atr_none"),
+    pytest.param(dict(underlying_atr_pct=0.0), id="atr_zero"),
+    pytest.param(dict(underlying_spot=None), id="spot_none"),
+    pytest.param(dict(underlying_spot=0.0), id="spot_zero"),
+    pytest.param(dict(entry=0.0), id="entry_zero"),
+])
+def test_unusable_inputs_return_none_instead_of_a_flat_guess(kwargs):
+    """A missing Greek means an untradeable strike. Returning a flat 0.5/2.0
+    band silently booked 50%-stop trades — the caller must reject instead."""
+    base = dict(entry=200.0, delta=0.5, underlying_atr_pct=0.01,
+                underlying_spot=20000.0)
+    base.update(kwargs)
+    assert compute_option_levels(**base) is None
+
+
+# --------------------------------------------------------------------------- #
+# intrinsic_value
+# --------------------------------------------------------------------------- #
+
+def test_intrinsic_value_call_in_the_money():
+    assert intrinsic_value(23350.0, "CE", 24176.65) == pytest.approx(826.65)
+
+
+def test_intrinsic_value_call_out_of_the_money_is_zero():
+    assert intrinsic_value(24500.0, "CE", 24176.65) == 0.0
+
+
+def test_intrinsic_value_put_in_the_money():
+    assert intrinsic_value(24500.0, "PE", 24176.65) == pytest.approx(323.35)
+
+
+def test_intrinsic_value_put_out_of_the_money_is_zero():
+    assert intrinsic_value(23350.0, "PE", 24176.65) == 0.0
+
+
+# --------------------------------------------------------------------------- #
+# validate_option_leg
+# --------------------------------------------------------------------------- #
+
+def test_valid_atm_leg_passes():
+    snap = _snap(150.0, delta=0.5, spot=24176.65)
+    assert validate_option_leg(
+        snap, strike=24200.0, option_type="CE",
+        reference_spot=24176.65, strike_interval=50,
+    ) is None
+
+
+def test_leg_with_zero_delta_is_rejected():
+    """Upstox zeroes Greeks on illiquid strikes — that is a no-trade signal."""
+    snap = _snap(150.0, delta=0.0)
+    reason = validate_option_leg(snap, strike=24200.0, option_type="CE")
+    assert reason is not None
+    assert "delta" in reason.lower()
+
+
+def test_leg_priced_below_intrinsic_is_rejected():
+    """The real 2026-07-29 trade: 23350 CE at 711.35 with spot 24176.65,
+    intrinsic 826.65. A premium below intrinsic is a stale quote."""
+    snap = _snap(711.35, delta=0.9, spot=24176.65)
+    reason = validate_option_leg(snap, strike=23350.0, option_type="CE")
+    assert reason is not None
+    assert "intrinsic" in reason.lower()
+
+
+def test_leg_is_rejected_when_chain_spot_disagrees_with_reference_spot():
+    """Strike was picked off the LTP endpoint (23350) while the chain says
+    24176.65 — more than one strike interval apart, so the strike is wrong.
+
+    Premium 900 is above the 826.65 intrinsic so the stale-quote check passes
+    and this test isolates the spot-disagreement condition."""
+    snap = _snap(900.0, delta=0.9, spot=24176.65)
+    reason = validate_option_leg(
+        snap, strike=23350.0, option_type="CE",
+        reference_spot=23350.0, strike_interval=50,
+    )
+    assert reason is not None
+    assert "spot" in reason.lower()
+
+
+def test_small_spot_disagreement_within_one_strike_interval_is_allowed():
+    """Spot ticks between the LTP call and the chain call — that is normal."""
+    snap = _snap(150.0, delta=0.5, spot=24176.65)
+    assert validate_option_leg(
+        snap, strike=24200.0, option_type="CE",
+        reference_spot=24150.0, strike_interval=50,
+    ) is None
+
+
+def test_missing_snapshot_is_rejected():
+    assert validate_option_leg(None, strike=24200.0, option_type="CE") is not None
+
+
+def test_non_positive_premium_is_rejected():
+    snap = _snap(0.0, delta=0.5)
+    reason = validate_option_leg(snap, strike=24200.0, option_type="CE")
+    assert reason is not None
+    assert "premium" in reason.lower()
+
+
+def test_missing_chain_spot_is_rejected():
+    snap = _snap(150.0, delta=0.5, spot=None)
+    reason = validate_option_leg(snap, strike=24200.0, option_type="CE")
+    assert reason is not None
+    assert "spot" in reason.lower()

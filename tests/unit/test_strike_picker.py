@@ -5,9 +5,24 @@ from unittest.mock import patch
 import pytest
 
 from src.options.strike_picker import (
-    pick_atm_strike, underlying_for_sector, pick_expiry,
+    pick_atm_strike, underlying_for_sector, pick_expiry, strike_interval_for,
     NIFTY_STRIKE_INTERVAL, BANKNIFTY_STRIKE_INTERVAL,
 )
+
+
+@pytest.mark.parametrize("underlying, expected", [
+    ("NIFTY", 50),
+    ("BANKNIFTY", 100),
+    ("MCX_GOLDM", 100),
+    ("MCX_CRUDEOILM", 10),
+])
+def test_strike_interval_for_known_underlyings(underlying, expected):
+    """Callers need the interval to judge whether a spot drift moved the ATM strike."""
+    assert strike_interval_for(underlying) == expected
+
+
+def test_strike_interval_for_unknown_underlying_falls_back_to_nifty():
+    assert strike_interval_for("XYZ") == NIFTY_STRIKE_INTERVAL
 
 
 @pytest.mark.parametrize("underlying, spot, expected", [

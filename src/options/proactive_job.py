@@ -19,9 +19,11 @@ from src.options.chain_fetcher import (
     get_underlying_spot, get_option_premium, get_available_expiries,
     get_option_snapshot, OptionSnapshot,
 )
-from src.options.strike_picker import pick_atm_strike
+from src.options.strike_picker import pick_atm_strike, strike_interval_for
 from src.options.ledger_helpers import OPTION_LOTS_PER_TRADE
-from src.options.levels import compute_option_levels, default_atr_pct_for_underlying
+from src.options.levels import (
+    compute_option_levels, default_atr_pct_for_underlying, validate_option_leg,
+)
 from src.options.proposals import create_proposal
 from src.ledger.allocation_guard import can_open
 from src.notifier.trade_guard import flush_rejections
@@ -87,21 +89,32 @@ def _lot_size_for(underlying: str) -> int:
 
 
 def _emit_leg(db, *, underlying, strike, expiry, option_type, premium,
-              straddle_id, snapshot: OptionSnapshot = None) -> None:
+              straddle_id, snapshot: OptionSnapshot = None) -> bool:
     """Create BrainCall + TradeProposal for one leg of a straddle (atomic).
 
     Approval (src/options/approval.py) is what actually opens the trade,
     at a fresh premium — not this job.
+
+    Returns True if the leg was proposed, False if it was skipped because the
+    snapshot couldn't support real stop/target levels.
     """
     synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
                     f"{expiry.isoformat()}")
     lot_size = _lot_size_for(underlying)
     today = date.today()
-    opt_stop, opt_target = compute_option_levels(
+    levels = compute_option_levels(
         entry=premium,
         delta=snapshot.delta if snapshot is not None else None,
         underlying_atr_pct=default_atr_pct_for_underlying(underlying),
+        underlying_spot=snapshot.underlying_spot if snapshot is not None else None,
     )
+    if levels is None:
+        logger.info(
+            "[option_proactive] no Greek-based levels for %s %s %s; skipping leg",
+            underlying, strike, option_type,
+        )
+        return False
+    opt_stop, opt_target = levels
     bc = BrainCall(
         call_id=uuid4().hex,
         article_id=f"option-proactive-{straddle_id}-{option_type}",
@@ -138,6 +151,7 @@ def _emit_leg(db, *, underlying, strike, expiry, option_type, premium,
     except Exception:
         db.rollback()
         raise
+    return True
 
 
 def option_proactive_job():
@@ -166,7 +180,16 @@ def option_proactive_job():
                     if _has_open_option(db, underlying, strike, expiry, option_type):
                         continue
                     snap = get_option_snapshot(underlying, strike, expiry, option_type)
-                    if snap is None or snap.premium <= 0:
+                    reason = validate_option_leg(
+                        snap, strike=float(strike), option_type=option_type,
+                        reference_spot=spot,
+                        strike_interval=strike_interval_for(underlying),
+                    )
+                    if reason is not None:
+                        logger.info(
+                            "[option_proactive] untradeable leg %s %s %s — %s",
+                            underlying, strike, option_type, reason,
+                        )
                         continue
                     premium = snap.premium
                     # Allocation guard — per-leg notional = premium * lot_size * lots
@@ -178,11 +201,11 @@ def option_proactive_job():
                             underlying, option_type,
                         )
                         continue
-                    _emit_leg(db, underlying=underlying, strike=strike,
-                              expiry=expiry, option_type=option_type,
-                              premium=premium, straddle_id=straddle_id,
-                              snapshot=snap)
-                    legs_emitted += 1
+                    if _emit_leg(db, underlying=underlying, strike=strike,
+                                 expiry=expiry, option_type=option_type,
+                                 premium=premium, straddle_id=straddle_id,
+                                 snapshot=snap):
+                        legs_emitted += 1
                 summaries.append(
                     f"{underlying}: {legs_emitted} legs at {strike} ({expiry.isoformat()})"
                 )

@@ -20,10 +20,12 @@ from src.options.chain_fetcher import (
     get_underlying_spot, get_option_premium, get_option_snapshot,
 )
 from src.options.strike_picker import (
-    pick_atm_strike, underlying_for_sector, pick_expiry,
+    pick_atm_strike, underlying_for_sector, pick_expiry, strike_interval_for,
 )
 from src.options.ledger_helpers import OPTION_LOTS_PER_TRADE
-from src.options.levels import compute_option_levels, default_atr_pct_for_underlying
+from src.options.levels import (
+    compute_option_levels, default_atr_pct_for_underlying, validate_option_leg,
+)
 from src.options.proposals import create_proposal
 from src.ledger.allocation_guard import can_open
 from src.notifier.trade_guard import flush_rejections
@@ -145,8 +147,17 @@ def option_translation_job():
                     continue
 
                 snapshot = get_option_snapshot(underlying, strike, expiry, option_type)
-                if snapshot is None or snapshot.premium <= 0:
+                reason = validate_option_leg(
+                    snapshot, strike=float(strike), option_type=option_type,
+                    reference_spot=spot,
+                    strike_interval=strike_interval_for(underlying),
+                )
+                if reason is not None:
                     skipped_no_quote += 1
+                    logger.info(
+                        "[option_translation] untradeable leg %s %s %s — %s",
+                        underlying, strike, option_type, reason,
+                    )
                     continue
                 premium = snapshot.premium
 
@@ -163,11 +174,16 @@ def option_translation_job():
 
                 synthetic_id = (f"{underlying}-{int(strike)}-{option_type}-"
                                 f"{expiry.isoformat()}")
-                opt_stop, opt_target = compute_option_levels(
+                levels = compute_option_levels(
                     entry=premium,
                     delta=snapshot.delta,
                     underlying_atr_pct=default_atr_pct_for_underlying(underlying),
+                    underlying_spot=snapshot.underlying_spot,
                 )
+                if levels is None:
+                    skipped_no_quote += 1
+                    continue
+                opt_stop, opt_target = levels
                 option_call = BrainCall(
                     call_id=uuid4().hex,
                     article_id=f"option-translate-{call.call_id}",

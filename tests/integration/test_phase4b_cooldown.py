@@ -38,7 +38,7 @@ def test_cooldown_blocks_duplicate_option_emission(
 
     def fake_snapshot(u, s, e, t):
         return OptionSnapshot(
-            premium=100.0, underlying_spot=23000.0, iv=None, delta=None,
+            premium=100.0, underlying_spot=23000.0, iv=14.0, delta=0.5,
             gamma=None, theta=None, vega=None, oi=None, volume=None,
             bid=None, ask=None,
         )

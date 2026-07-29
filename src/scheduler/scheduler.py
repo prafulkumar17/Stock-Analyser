@@ -16,6 +16,7 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.combining import OrTrigger
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
@@ -193,14 +194,20 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
     from src.options.translation_job import option_translation_job
     from src.options.proactive_job import option_proactive_job
 
+    # NSE opens at 09:15 IST. Running from 09:00 meant the first two ticks
+    # priced off pre-open quotes: the index LTP endpoint returns a stale value
+    # and deep strikes have no Greeks, which is exactly how a 23350 CE got
+    # picked while the chain said spot was 24176. Start at 09:20 so the
+    # opening auction has settled.
     sched.add_job(
         option_translation_job,
-        CronTrigger(
-            day_of_week="mon-fri",
-            hour="9-15",
-            minute="*/5",
-            timezone=IST,
-        ),
+        OrTrigger([
+            # 09:20-09:55, then every 5 min through 15:55.
+            CronTrigger(day_of_week="mon-fri", hour=9,
+                        minute="20,25,30,35,40,45,50,55", timezone=IST),
+            CronTrigger(day_of_week="mon-fri", hour="10-15",
+                        minute="*/5", timezone=IST),
+        ]),
         id="option_translation",
         coalesce=True,
         max_instances=1,

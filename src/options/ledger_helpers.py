@@ -221,6 +221,27 @@ def evaluate_exit_option(
     return False
 
 
+def close_option_manually(
+    db: Session, trade: PaperTrade, exit_premium: float,
+) -> bool:
+    """
+    Discretionary close of an open option position at `exit_premium`.
+
+    Uses status/reason "closed_manual", which is intentionally NOT in
+    performance_report.CLOSED_STATUSES — a hand-picked exit says nothing about
+    the strategy, so it stays out of the scorecard (same rationale as
+    ledger.close_for_model_reset). Realised P&L is still booked on the trade.
+
+    Returns True if this call closed the trade, False if it was already closed.
+    """
+    if trade.status != "open":
+        return False
+    _close(trade, exit_price=exit_premium, reason="closed_manual")
+    db.commit()
+    paper_broker.mirror_close(trade, exit_reason="closed_manual")
+    return True
+
+
 def _close(trade: PaperTrade, exit_price: float, reason: str) -> None:
     """Mutate trade to closed state. Caller commits."""
     pnl = (exit_price - trade.entry_price) * trade.quantity

@@ -13,7 +13,9 @@ from src.data.database import (
 from src.options import approval
 from src.options.chain_fetcher import OptionSnapshot
 from src.options.ledger_helpers import OPTION_LOTS_PER_TRADE
-from src.options.levels import compute_option_levels
+from src.options.levels import (
+    compute_option_levels, default_atr_pct_for_underlying,
+)
 
 # lot_size 100 (Goldm) × OPTION_LOTS_PER_TRADE. The latter defaults to 1 but
 # is overridden to 2 in this repo's .env (aggressive sizing) — compute from
@@ -26,7 +28,7 @@ def _snap(premium: float) -> OptionSnapshot:
     # premium-ratio band — this test only cares about proposal→trade wiring,
     # not Greek-aware level math.
     return OptionSnapshot(
-        premium=premium, underlying_spot=65043.0, iv=None, delta=None,
+        premium=premium, underlying_spot=65043.0, iv=14.0, delta=0.5,
         gamma=None, theta=None, vega=None, oi=None, volume=None,
         bid=None, ask=None,
     )
@@ -107,11 +109,13 @@ def test_full_pipeline_commodity_call_to_open_paper_trade(in_memory_db):
     assert t.quantity == _QTY               # lot_size 100 × lots-per-trade
     assert t.notional_inr == 120.0 * _QTY
 
-    # Greek-aware level computation (src/options/levels.py) recomputes
-    # stop/target off the FRESH approval-time premium; with delta=None it
-    # falls back to the flat 0.5/2.0 premium-ratio band.
+    # Delta-leverage level computation (src/options/levels.py) recomputes
+    # stop/target off the FRESH approval-time premium and the leg's own
+    # delta / spot.
     expected_stop, expected_target = compute_option_levels(
-        entry=120.0, delta=None, underlying_atr_pct=None,
+        entry=120.0, delta=0.5,
+        underlying_atr_pct=default_atr_pct_for_underlying("MCX_GOLDM"),
+        underlying_spot=65043.0,
     )
     assert t.stop_loss == expected_stop
     assert t.target_price == expected_target

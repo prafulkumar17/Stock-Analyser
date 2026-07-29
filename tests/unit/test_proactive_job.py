@@ -10,12 +10,19 @@ from src.options.chain_fetcher import OptionSnapshot
 from src.options.proactive_job import option_proactive_job
 
 
-def _snap(premium):
+def _snap(premium, spot=None):
+    """Stub OptionSnapshot for a tradeable ATM leg.
+
+    Callers pass the strike as `spot`: it is the ATM rounding of the mocked
+    underlying spot, so the leg stays within one strike interval of the
+    reference spot and carries zero intrinsic — validate_option_leg accepts it.
+    A real delta is required; legs without Greeks are rejected as illiquid.
+    """
     if premium is None:
         return None
     return OptionSnapshot(
-        premium=premium, underlying_spot=None,
-        iv=None, delta=None, gamma=None, theta=None, vega=None,
+        premium=premium, underlying_spot=spot,
+        iv=12.0, delta=0.5, gamma=None, theta=None, vega=None,
         oi=None, volume=None, bid=None, ask=None,
     )
 
@@ -35,7 +42,7 @@ def test_proactive_emits_4_legs_for_2_underlyings(in_memory_db, monkeypatch):
         return {"NIFTY": 23000.0, "BANKNIFTY": 49500.0}[u]
 
     def fake_snapshot(u, s, e, t):
-        return _snap({"CE": 200.0, "PE": 150.0}[t])
+        return _snap({"CE": 200.0, "PE": 150.0}[t], s)
 
     monkeypatch.setattr("src.options.proactive_job.SessionLocal",
                         lambda: in_memory_db)
@@ -113,7 +120,7 @@ def test_proactive_skips_legs_already_open(in_memory_db, monkeypatch):
     monkeypatch.setattr("src.options.proactive_job.get_underlying_spot",
                         lambda u: {"NIFTY": 23000.0, "BANKNIFTY": 49500.0}[u])
     monkeypatch.setattr("src.options.proactive_job.get_option_snapshot",
-                        lambda u, s, e, t: _snap(150.0))
+                        lambda u, s, e, t: _snap(150.0, s))
     monkeypatch.setattr("src.options.proactive_job._monthly_expiry",
                         lambda u, today: expiry)
 
@@ -137,7 +144,7 @@ def test_proactive_records_run_summary(in_memory_db, monkeypatch):
     monkeypatch.setattr("src.options.proactive_job.get_underlying_spot",
                         lambda u: 23000.0)
     monkeypatch.setattr("src.options.proactive_job.get_option_snapshot",
-                        lambda u, s, e, t: _snap(100.0))
+                        lambda u, s, e, t: _snap(100.0, s))
     monkeypatch.setattr("src.options.proactive_job._monthly_expiry",
                         lambda u, today: date.today() + timedelta(days=20))
 
@@ -159,7 +166,7 @@ def test_proactive_skips_underlying_when_no_spot(in_memory_db, monkeypatch):
         lambda u: 23000.0 if u == "NIFTY" else None,
     )
     monkeypatch.setattr("src.options.proactive_job.get_option_snapshot",
-                        lambda u, s, e, t: _snap(100.0))
+                        lambda u, s, e, t: _snap(100.0, s))
     monkeypatch.setattr("src.options.proactive_job._monthly_expiry",
                         lambda u, today: date.today() + timedelta(days=20))
 
@@ -198,7 +205,7 @@ def test_proactive_skips_when_option_cap_exceeded(in_memory_db, monkeypatch):
     monkeypatch.setattr("src.options.proactive_job._monthly_expiry",
                         lambda u, today: date(2026, 5, 28))
     monkeypatch.setattr("src.options.proactive_job.get_option_snapshot",
-                        lambda u, s, e, t: _snap(50.0))
+                        lambda u, s, e, t: _snap(50.0, s))
 
     proactive_job.option_proactive_job()
 
@@ -260,7 +267,7 @@ def test_proactive_both_legs_proposed_when_cap_has_room_for_only_one(
     monkeypatch.setattr("src.options.proactive_job._monthly_expiry",
                         lambda u, today: date(2026, 4, 30))
     monkeypatch.setattr("src.options.proactive_job.get_option_snapshot",
-                        lambda u, s, e, t: _snap(50.0))
+                        lambda u, s, e, t: _snap(50.0, s))
 
     proactive_job.option_proactive_job()
 

@@ -126,7 +126,7 @@ def test_option_translation_emits_sandbox_open(in_memory_db, monkeypatch):
 
     def _snap(premium: float) -> OptionSnapshot:
         return OptionSnapshot(
-            premium=premium, underlying_spot=25000.0, iv=None, delta=None,
+            premium=premium, underlying_spot=25000.0, iv=14.0, delta=0.5,
             gamma=None, theta=None, vega=None, oi=None, volume=None,
             bid=None, ask=None,
         )

@@ -118,6 +118,7 @@ def test_approve_option_recomputes_levels_off_fresh_premium(in_memory_db, monkey
 
     expected_stop, expected_target = compute_option_levels(
         fresh_premium, fresh_delta, default_atr_pct_for_underlying("NIFTY"),
+        fresh_snap.underlying_spot,
     )
     assert captured["stop_loss"] == expected_stop
     assert captured["target_price"] == expected_target

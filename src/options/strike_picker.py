@@ -26,9 +26,18 @@ _STRIKE_INTERVALS: dict[str, int] = {
 }
 
 
+def strike_interval_for(underlying: str) -> int:
+    """Gap between adjacent strikes for this underlying.
+
+    Exposed so callers can judge whether a spot discrepancy is large enough to
+    have picked the wrong ATM strike (see levels.validate_option_leg).
+    """
+    return _STRIKE_INTERVALS.get(underlying, NIFTY_STRIKE_INTERVAL)
+
+
 def pick_atm_strike(underlying: str, spot: float) -> int:
     """Round spot to the nearest valid strike for this underlying."""
-    interval = _STRIKE_INTERVALS.get(underlying, NIFTY_STRIKE_INTERVAL)
+    interval = strike_interval_for(underlying)
     # Banker's rounding (Python's default round)
     return int(round(spot / interval) * interval)
 

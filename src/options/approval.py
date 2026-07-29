@@ -14,7 +14,9 @@ from src.notifier.ledger import (
 from src.notifier.price_fetcher import get_close_price  # equity/commodity spot
 from src.options.chain_fetcher import get_option_snapshot
 from src.options.ledger_helpers import open_option_trade
-from src.options.levels import compute_option_levels, default_atr_pct_for_underlying
+from src.options.levels import (
+    compute_option_levels, default_atr_pct_for_underlying, validate_option_leg,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,13 +71,30 @@ def _open_equity(db: Session, call: BrainCall) -> PaperTrade | None:
 def _open_option(db: Session, call: BrainCall) -> PaperTrade | None:
     snap = get_option_snapshot(call.option_underlying, call.option_strike,
                                call.option_expiry, call.option_type)
-    if snap is None or snap.premium is None or snap.premium <= 0:
+    # Re-validate at approval time: the proposal may have been sitting in the
+    # queue while the strike went illiquid or the quote went stale.
+    reason = validate_option_leg(
+        snap, strike=call.option_strike, option_type=call.option_type,
+    )
+    if reason is not None:
+        logger.info(
+            "[approval] refusing to open %s %s %s — %s",
+            call.option_underlying, call.option_strike, call.option_type, reason,
+        )
         return None
     # Recompute Greek-aware levels off the FRESH premium so the stored
     # expected-exit price matches the actual fill.
     atr_pct = default_atr_pct_for_underlying(call.option_underlying)
-    stop, target = compute_option_levels(snap.premium, snap.delta, atr_pct)
-    call.stop_loss, call.target_price = stop, target
+    levels = compute_option_levels(
+        snap.premium, snap.delta, atr_pct, snap.underlying_spot,
+    )
+    if levels is None:
+        logger.info(
+            "[approval] no Greek-based levels for %s %s %s; not opening",
+            call.option_underlying, call.option_strike, call.option_type,
+        )
+        return None
+    call.stop_loss, call.target_price = levels
     db.commit()
     trade = open_option_trade(
         db, call, premium=snap.premium,
