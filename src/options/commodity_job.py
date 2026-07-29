@@ -29,8 +29,9 @@ from src.options.strike_picker import (
     pick_atm_strike, pick_expiry, strike_interval_for,
 )
 from src.options.ledger_helpers import OPTION_LOTS_PER_TRADE
+from src.options.atr import atr_pct_for_underlying
 from src.options.levels import (
-    compute_option_levels, default_atr_pct_for_underlying, validate_option_leg,
+    compute_option_levels, validate_option_leg,
 )
 from src.options.proposals import create_proposal
 from src.ledger.allocation_guard import can_open
@@ -156,6 +157,7 @@ def commodity_option_emit_job():
                     snapshot, strike=float(strike), option_type=option_type,
                     reference_spot=spot,
                     strike_interval=strike_interval_for(underlying),
+                    expiry=expiry, today=today,
                 )
                 if reason is not None:
                     skipped_no_quote += 1
@@ -181,7 +183,7 @@ def commodity_option_emit_job():
                 levels = compute_option_levels(
                     entry=premium,
                     delta=snapshot.delta,
-                    underlying_atr_pct=default_atr_pct_for_underlying(underlying),
+                    underlying_atr_pct=atr_pct_for_underlying(underlying),
                     underlying_spot=snapshot.underlying_spot,
                 )
                 if levels is None:
@@ -304,7 +306,7 @@ def _emit_proactive_leg(db, *, source_ticker, underlying, strike, expiry,
     levels = compute_option_levels(
         entry=premium,
         delta=snapshot.delta if snapshot is not None else None,
-        underlying_atr_pct=default_atr_pct_for_underlying(underlying),
+        underlying_atr_pct=atr_pct_for_underlying(underlying),
         underlying_spot=snapshot.underlying_spot if snapshot is not None else None,
     )
     if levels is None:
@@ -387,6 +389,7 @@ def commodity_proactive_job():
                         snap, strike=float(strike), option_type=option_type,
                         reference_spot=spot,
                         strike_interval=strike_interval_for(underlying),
+                        expiry=expiry, today=today,
                     )
                     if reason is not None:
                         logger.info(

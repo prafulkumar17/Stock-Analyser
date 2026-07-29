@@ -58,6 +58,15 @@ class OptionSnapshot:
     ask: Optional[float]
 
 
+def instrument_key_for(underlying: str) -> Optional[str]:
+    """Upstox instrument key for an underlying, or None if unmapped.
+
+    Exposed so other modules (e.g. options.atr) can pull candles for the same
+    instruments this facade quotes, without duplicating the mapping.
+    """
+    return _INSTRUMENT_KEY.get(underlying)
+
+
 def get_underlying_spot(underlying: str) -> Optional[float]:
     """Current spot value of the underlying index. None on any failure.
 

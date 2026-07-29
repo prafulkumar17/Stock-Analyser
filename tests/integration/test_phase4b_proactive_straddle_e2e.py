@@ -11,12 +11,13 @@ from src.options.chain_fetcher import OptionSnapshot
 from src.options.proactive_job import option_proactive_job
 
 
-def _snap(premium: float, spot: float = None) -> OptionSnapshot:
+def _snap(premium: float, spot: float = None, option_type: str = "CE") -> OptionSnapshot:
     # A real delta and spot are required now — legs without Greeks are rejected
     # as illiquid rather than given a flat band. This test only cares about
     # straddle grouping, so `spot` is just the strike (zero intrinsic, no drift).
     return OptionSnapshot(
-        premium=premium, underlying_spot=spot, iv=14.0, delta=0.5,
+        premium=premium, underlying_spot=spot, iv=14.0,
+        delta=0.5 if option_type == "CE" else -0.5,
         gamma=None, theta=None, vega=None, oi=None, volume=None,
         bid=None, ask=None,
     )
@@ -32,7 +33,7 @@ def test_proactive_opens_4_legs_with_shared_straddle_ids(
         return {"NIFTY": 23000.0, "BANKNIFTY": 49500.0}[u]
 
     def fake_snapshot(u, s, e, t):
-        return _snap({"CE": 200.0, "PE": 150.0}[t], s)
+        return _snap({"CE": 200.0, "PE": 150.0}[t], s, t)
 
     monkeypatch.setattr("src.options.proactive_job.SessionLocal",
                         lambda: in_memory_db)

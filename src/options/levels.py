@@ -42,9 +42,23 @@ signal, not an invitation to book a 50%-stop position. Callers must treat None
 as "skip this leg"; `validate_option_leg` catches the same conditions earlier
 with a human-readable reason for the rejection summary.
 """
+import math
+import os
+from datetime import date
 from typing import Optional
 
 from src.options.chain_fetcher import OptionSnapshot
+
+
+# Indian risk-free proxy, used only inside the Black-Scholes delta sanity check.
+_RISK_FREE_RATE = 0.065
+
+# How far the feed's delta may sit from a Black-Scholes recompute before the
+# leg is treated as untrustworthy. Wide on purpose: the recompute assumes a
+# flat rate, no dividends and calendar-day expiry, so a few points of routine
+# disagreement is expected and only gross errors should trip it.
+# Set OPTION_DELTA_TOLERANCE=0 to disable the check.
+DELTA_TOLERANCE = float(os.getenv("OPTION_DELTA_TOLERANCE", "0.25"))
 
 
 # Band width as a multiple of one daily 1-sigma premium move.
@@ -112,6 +126,38 @@ def compute_option_levels(
     return stop, target
 
 
+def black_scholes_delta(
+    spot: float,
+    strike: float,
+    option_type: str,
+    iv_pct: Optional[float],
+    dte_days: Optional[int],
+    rate: float = _RISK_FREE_RATE,
+) -> Optional[float]:
+    """
+    Textbook Black-Scholes delta, used only to sanity-check the feed's value.
+
+    `iv_pct` is implied volatility as Upstox reports it — a percentage, so
+    11.47 means 11.47%. Returns None when the inputs can't support a
+    calculation (no IV, expired, non-positive spot/strike).
+
+    This is deliberately approximate: it assumes a flat risk-free rate, no
+    dividend yield, and calendar-day time to expiry. It will not reproduce the
+    broker's delta to three decimals, and it isn't meant to — it exists to
+    catch a delta that is grossly wrong, not to replace the feed.
+    """
+    if spot <= 0 or strike <= 0 or not iv_pct or not dte_days or dte_days <= 0:
+        return None
+    sigma = iv_pct / 100.0
+    if sigma <= 0:
+        return None
+    t = dte_days / 365.0
+    d1 = ((math.log(spot / strike) + (rate + 0.5 * sigma * sigma) * t)
+          / (sigma * math.sqrt(t)))
+    n_d1 = 0.5 * (1.0 + math.erf(d1 / math.sqrt(2.0)))
+    return n_d1 if option_type == "CE" else n_d1 - 1.0
+
+
 def intrinsic_value(strike: float, option_type: str, spot: float) -> float:
     """Exercise value of the option right now. Zero when out of the money."""
     if option_type == "CE":
@@ -126,6 +172,8 @@ def validate_option_leg(
     option_type: str,
     reference_spot: Optional[float] = None,
     strike_interval: Optional[int] = None,
+    expiry: Optional[date] = None,
+    today: Optional[date] = None,
 ) -> Optional[str]:
     """
     Return None if this leg is tradeable, else a short reason for the skip.
@@ -161,5 +209,16 @@ def validate_option_leg(
         if drift > strike_interval:
             return (f"spot disagreement: strike picked at {reference_spot:.2f}, "
                     f"chain says {chain_spot:.2f} (drift {drift:.2f})")
+
+    if DELTA_TOLERANCE > 0 and expiry is not None:
+        dte = (expiry - (today or date.today())).days
+        theoretical = black_scholes_delta(
+            chain_spot, strike, option_type, snapshot.iv, dte,
+        )
+        if theoretical is not None:
+            gap = abs(snapshot.delta - theoretical)
+            if gap > DELTA_TOLERANCE:
+                return (f"delta {snapshot.delta:.4f} disagrees with "
+                        f"Black-Scholes {theoretical:.4f} (gap {gap:.4f})")
 
     return None

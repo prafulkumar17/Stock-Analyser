@@ -14,8 +14,9 @@ from src.notifier.ledger import (
 from src.notifier.price_fetcher import get_close_price  # equity/commodity spot
 from src.options.chain_fetcher import get_option_snapshot
 from src.options.ledger_helpers import open_option_trade
+from src.options.atr import atr_pct_for_underlying
 from src.options.levels import (
-    compute_option_levels, default_atr_pct_for_underlying, validate_option_leg,
+    compute_option_levels, validate_option_leg,
 )
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,7 @@ def _open_option(db: Session, call: BrainCall) -> PaperTrade | None:
     # queue while the strike went illiquid or the quote went stale.
     reason = validate_option_leg(
         snap, strike=call.option_strike, option_type=call.option_type,
+        expiry=call.option_expiry,
     )
     if reason is not None:
         logger.info(
@@ -84,7 +86,7 @@ def _open_option(db: Session, call: BrainCall) -> PaperTrade | None:
         return None
     # Recompute Greek-aware levels off the FRESH premium so the stored
     # expected-exit price matches the actual fill.
-    atr_pct = default_atr_pct_for_underlying(call.option_underlying)
+    atr_pct = atr_pct_for_underlying(call.option_underlying)
     levels = compute_option_levels(
         snap.premium, snap.delta, atr_pct, snap.underlying_spot,
     )

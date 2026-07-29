@@ -7,7 +7,7 @@ import pytest
 import src.options.approval as approval
 from src.data.database import BrainCall, PaperTrade
 from src.options.chain_fetcher import OptionSnapshot
-from src.options.levels import compute_option_levels, default_atr_pct_for_underlying
+from src.options.levels import compute_option_levels
 from src.options.proposals import create_proposal
 
 
@@ -95,6 +95,9 @@ def test_approve_option_recomputes_levels_off_fresh_premium(in_memory_db, monkey
         ask=210.5,
     )
     monkeypatch.setattr(approval, "get_option_snapshot", lambda *a, **k: fresh_snap)
+    # Pin ATR so the assertion doesn't depend on live candle data.
+    fixed_atr = 0.011
+    monkeypatch.setattr(approval, "atr_pct_for_underlying", lambda u: fixed_atr)
 
     captured = {}
     real_open_option_trade = approval.open_option_trade
@@ -117,7 +120,7 @@ def test_approve_option_recomputes_levels_off_fresh_premium(in_memory_db, monkey
     assert res.ok is True and res.trade_id
 
     expected_stop, expected_target = compute_option_levels(
-        fresh_premium, fresh_delta, default_atr_pct_for_underlying("NIFTY"),
+        fresh_premium, fresh_delta, fixed_atr,
         fresh_snap.underlying_spot,
     )
     assert captured["stop_loss"] == expected_stop

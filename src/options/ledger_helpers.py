@@ -32,6 +32,19 @@ logger = logging.getLogger(__name__)
 OPTION_STOP_RATIO = 0.5      # Exit when premium drops to 50% of entry
 OPTION_TARGET_RATIO = 2.0    # Exit when premium doubles
 
+# Theta-burn exit. Long options decay every day they are held, and the
+# delta-leverage stop sits ~40% away — so a position can be hollowed out by
+# decay without ever touching stop or target. We exit when one day of decay is
+# too large a share of what is left:
+#
+#     |theta| / current_premium >= THETA_EXIT_PCT
+#
+# theta/premium is small early (a 6-DTE ATM NIFTY weekly is ~8%/day) and rises
+# sharply into expiry as the premium collapses, so 0.15 exits roughly 3-4 days
+# out rather than riding the terminal decay cliff. It also catches a position
+# whose premium has already caved in. Set OPTION_THETA_EXIT_PCT=0 to disable.
+THETA_EXIT_PCT = float(os.getenv("OPTION_THETA_EXIT_PCT", "0.15"))
+
 
 def options_enabled() -> bool:
     """
@@ -181,6 +194,12 @@ def evaluate_exit_option(
     if trade.status != "open":
         return False
 
+    # Record how far this trade ran in each direction before it resolved.
+    # Mirrors ledger._update_excursion on the equity side; without it every
+    # option closes with mfe/mae NULL and the stop/target multipliers can
+    # never be calibrated against what actually happened.
+    _update_excursion(trade, current_premium)
+
     entry = trade.entry_price
     # Prefer the stored expected-exit levels (Greek-aware, set at open by
     # compute_option_levels). Fall back to the flat ratio band only when a
@@ -206,7 +225,15 @@ def evaluate_exit_option(
         paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
         return True
 
-    # 3. Expiry-day-minus-1 forced close
+    # 3. Theta burn — decay is eating too much of what's left to recover from
+    if THETA_EXIT_PCT > 0 and trade.current_theta and current_premium > 0:
+        if abs(trade.current_theta) / current_premium >= THETA_EXIT_PCT:
+            _close(trade, exit_price=current_premium, reason="closed_theta")
+            db.commit()
+            paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
+            return True
+
+    # 4. Expiry-day-minus-1 forced close
     if trade.option_expiry is not None:
         force_close_date = trade.option_expiry - timedelta(days=1)
         if date.today() >= force_close_date:
@@ -254,6 +281,16 @@ def _close(trade: PaperTrade, exit_price: float, reason: str) -> None:
                                if trade.notional_inr else 0.0)
     trade.current_price = exit_price
     trade.unrealized_pnl_inr = None
+
+
+def _update_excursion(trade: PaperTrade, current_premium: float) -> None:
+    """Track max favourable / adverse excursion. Options are always bought
+    (direction is BUY in v1), so P&L is simply premium gain x quantity."""
+    pnl = (current_premium - trade.entry_price) * trade.quantity
+    if trade.mfe_inr is None or pnl > trade.mfe_inr:
+        trade.mfe_inr = pnl
+    if trade.mae_inr is None or pnl < trade.mae_inr:
+        trade.mae_inr = pnl
 
 
 def _mark(trade: PaperTrade, current_premium: float) -> None:

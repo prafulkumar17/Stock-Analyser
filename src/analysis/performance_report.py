@@ -31,6 +31,7 @@ CLOSED_STATUSES = (
     "closed_target",
     "closed_stop",
     "closed_time",
+    "closed_theta",
     "closed_reverse",
     "closed_thesis_exit",
 )

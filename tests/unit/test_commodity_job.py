@@ -19,7 +19,7 @@ _COMMODITY_OPTIONS_DISABLED_REASON = (
 )
 
 
-def _snap(premium, spot=None):
+def _snap(premium, spot=None, option_type="CE"):
     """Build a stub OptionSnapshot for a tradeable ATM leg.
 
     Callers pass the strike as `spot`. Because the strike is the ATM rounding
@@ -34,7 +34,8 @@ def _snap(premium, spot=None):
         return None
     return OptionSnapshot(
         premium=premium, underlying_spot=spot,
-        iv=12.0, delta=0.5, gamma=None, theta=None, vega=None,
+        iv=12.0, delta=0.5 if option_type == "CE" else -0.5,
+        gamma=None, theta=None, vega=None,
         oi=None, volume=None, bid=None, ask=None,
     )
 
@@ -89,7 +90,7 @@ def test_emit_happy_path_creates_braincall_and_proposal(in_memory_db):
          patch("src.options.commodity_job.get_underlying_spot", return_value=65043.0), \
          patch("src.options.commodity_job.pick_expiry",
                return_value=date(2026, 5, 5)), \
-         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(120.0, s)):
+         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(120.0, s, t)):
         commodity_job.commodity_option_emit_job()
 
     # One option BrainCall created
@@ -126,7 +127,7 @@ def test_emit_sell_call_becomes_pe(in_memory_db):
          patch("src.options.commodity_job.get_underlying_spot", return_value=6543.0), \
          patch("src.options.commodity_job.pick_expiry",
                return_value=date(2026, 5, 19)), \
-         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(80.0, s)):
+         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(80.0, s, t)):
         commodity_job.commodity_option_emit_job()
 
     oc = in_memory_db.query(BrainCall).filter_by(asset_class="option").first()
@@ -170,7 +171,7 @@ def test_emit_skips_already_emitted(in_memory_db):
          patch("src.options.commodity_job.get_underlying_spot", return_value=65000.0), \
          patch("src.options.commodity_job.pick_expiry",
                return_value=date(2026, 5, 5)), \
-         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(120.0, s)):
+         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(120.0, s, t)):
         commodity_job.commodity_option_emit_job()
         # Force re-process by setting last-success to long ago
         sjr = in_memory_db.query(SchedulerJobRun).first()
@@ -201,7 +202,7 @@ def test_emit_skips_when_open_option_exists_for_same_strike_expiry_type(in_memor
          patch("src.options.commodity_job.get_underlying_spot", return_value=65043.0), \
          patch("src.options.commodity_job.pick_expiry",
                return_value=date(2026, 5, 5)), \
-         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(120.0, s)):
+         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(120.0, s, t)):
         commodity_job.commodity_option_emit_job()
 
     # Still only 1 PaperTrade (the seeded one) — no new option call
@@ -247,7 +248,7 @@ def test_emit_one_bad_call_doesnt_kill_run(in_memory_db):
          patch("src.options.commodity_job.get_underlying_spot", side_effect=flaky_spot), \
          patch("src.options.commodity_job.pick_expiry",
                return_value=date(2026, 5, 19)), \
-         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(80.0, s)):
+         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(80.0, s, t)):
         commodity_job.commodity_option_emit_job()
 
     # Crude succeeded, Gold didn't — exactly 1 option call
@@ -270,7 +271,7 @@ def test_emit_atomic_rollback_on_proposal_failure(in_memory_db):
          patch("src.options.commodity_job.get_underlying_spot", return_value=65000.0), \
          patch("src.options.commodity_job.pick_expiry",
                return_value=date(2026, 5, 5)), \
-         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(120.0, s)), \
+         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(120.0, s, t)), \
          patch("src.options.commodity_job.create_proposal", side_effect=boom):
         commodity_job.commodity_option_emit_job()
 
@@ -289,7 +290,7 @@ def test_proactive_opens_2_legs_per_commodity(in_memory_db):
                side_effect=lambda u, today: date(2026, 5, 5) if u == "MCX_GOLDM"
                                             else date(2026, 5, 19)), \
          patch("src.options.commodity_job.get_option_snapshot",
-               side_effect=lambda u, s, e, t: _snap(120.0 if u == "MCX_GOLDM" else 80.0, s)):
+               side_effect=lambda u, s, e, t: _snap(120.0 if u == "MCX_GOLDM" else 80.0, s, t)):
         commodity_job.commodity_proactive_job()
 
     option_calls = in_memory_db.query(BrainCall).filter_by(
@@ -329,7 +330,7 @@ def test_proactive_skips_existing_open_legs(in_memory_db):
                side_effect=lambda u, today: date(2026, 5, 5) if u == "MCX_GOLDM"
                                             else date(2026, 5, 19)), \
          patch("src.options.commodity_job.get_option_snapshot",
-               side_effect=lambda u, s, e, t: _snap(120.0 if u == "MCX_GOLDM" else 80.0, s)):
+               side_effect=lambda u, s, e, t: _snap(120.0 if u == "MCX_GOLDM" else 80.0, s, t)):
         commodity_job.commodity_proactive_job()
 
     # Goldm legs are dedup'd (0 new); Crudeoilm pair opens (2 new) = 2 option calls
@@ -371,7 +372,7 @@ def test_commodity_emit_skips_when_option_cap_exceeded(in_memory_db, monkeypatch
          patch("src.options.commodity_job.get_underlying_spot", return_value=65043.0), \
          patch("src.options.commodity_job.pick_expiry",
                return_value=date(2026, 5, 5)), \
-         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(120.0, s)):
+         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(120.0, s, t)):
         commodity_job.commodity_option_emit_job()
 
     # No new option BrainCall created
@@ -409,7 +410,7 @@ def test_commodity_proactive_skips_when_option_cap_exceeded(in_memory_db, monkey
                side_effect=lambda u, today: date(2026, 5, 5) if u == "MCX_GOLDM"
                                             else date(2026, 5, 19)), \
          patch("src.options.commodity_job.get_option_snapshot",
-               side_effect=lambda u, s, e, t: _snap(120.0 if u == "MCX_GOLDM" else 80.0, s)):
+               side_effect=lambda u, s, e, t: _snap(120.0 if u == "MCX_GOLDM" else 80.0, s, t)):
         commodity_job.commodity_proactive_job()
 
     # No new proactive option BrainCalls
@@ -464,7 +465,7 @@ def test_commodity_proactive_both_legs_proposed_when_cap_has_room_for_only_one(
          patch("src.options.commodity_job.get_underlying_spot", return_value=65043.0), \
          patch("src.options.commodity_job._monthly_expiry",
                return_value=date(2026, 5, 5)), \
-         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(120.0, s)):
+         patch("src.options.commodity_job.get_option_snapshot", side_effect=lambda u, s, e, t: _snap(120.0, s, t)):
         commodity_job.commodity_proactive_job()
 
     proactive_calls = in_memory_db.query(BrainCall).filter_by(
