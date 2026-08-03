@@ -7,6 +7,8 @@ poison the whole run.
 """
 import logging
 import os
+import sys
+import tempfile
 from datetime import date, datetime, timedelta
 from uuid import uuid4
 
@@ -17,7 +19,10 @@ from src.data.database import (
     BrainCall, EmailLog, PaperTrade, SessionLocal, SchedulerJobRun,
     TokenUsageLog, TradeProposal,
 )
-from src.notifier.email_sender import send_html_email, send_email_with_attachment
+from src.notifier.email_sender import (
+    send_html_email, send_email_with_attachment, send_html_email_with_image,
+    PORTFOLIO_IMAGE_CID,
+)
 from src.notifier.token_usage_report_writer import write_token_usage_report
 from src.notifier.email_templates import (
     render_instant_call_email, render_daily_digest_email,
@@ -114,6 +119,13 @@ def _already_soft_emailed(db, call_id: str) -> bool:
     ).first() is not None
 
 
+# Per-signal "I am buying X" emails. Switched OFF at the user's request on
+# 2026-08-03 — the 2-hourly portfolio_snapshot_job replaced them as the way to
+# follow the book. The code below is intact rather than deleted: flip this to
+# True (or set ENABLE_INSTANT_CALL_EMAILS=1) to get them back.
+INSTANT_CALL_EMAILS_ENABLED = os.getenv("ENABLE_INSTANT_CALL_EMAILS", "0") == "1"
+
+
 def instant_emit_job(mcx_only: bool = False):
     """
     For new BrainCalls without a pending proposal or an open trade:
@@ -172,7 +184,8 @@ def instant_emit_job(mcx_only: bool = False):
                 # sees high-conviction News-only signals when the price layer
                 # can't resolve the ticker (MCX/commodity calls today, until
                 # task #136 wires Upstox spot pricing).
-                if (_is_soft_notify_criteria(call)
+                if (INSTANT_CALL_EMAILS_ENABLED
+                        and _is_soft_notify_criteria(call)
                         and not _already_soft_emailed(db, call.call_id)):
                     try:
                         subject, html, text = render_instant_call_email(
@@ -261,7 +274,9 @@ def instant_emit_job(mcx_only: bool = False):
                     proposed_count += 1
 
                 # Instant email if criteria met
-                if _is_instant_criteria(call) and not _already_emailed(db, call.call_id):
+                if (INSTANT_CALL_EMAILS_ENABLED
+                        and _is_instant_criteria(call)
+                        and not _already_emailed(db, call.call_id)):
                     try:
                         subject, html, text = render_instant_call_email(call)
                         send_html_email(subject, html, text)
@@ -927,6 +942,150 @@ def performance_report_job():
         run.error = str(e)
         logger.exception("performance_report fatal error")
     finally:
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.close()
+
+
+# --------------------------------------------------------------------------- #
+# portfolio_snapshot_job — 2-hourly dashboard screenshot by email
+# --------------------------------------------------------------------------- #
+
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+
+# Generous ceiling: a cold Vite dev-server start plus chromium launch plus the
+# page's own settle time. Anything past this is a hang, and we kill it rather
+# than let a browser wedge the scheduler.
+SCREENSHOT_TIMEOUT_SEC = 120
+
+
+def _run_screenshot_subprocess(url: str, out_path: str) -> bool:
+    """
+    Capture the dashboard in a separate process. Returns True on success.
+
+    Isolated deliberately: Playwright's sync API cannot run in a thread that
+    owns an asyncio loop, and this job runs inside the live trading server.
+    A subprocess also means a browser crash or memory leak can't reach the
+    scheduler. Never raises.
+    """
+    import subprocess
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "src.notifier.screenshot", url, out_path],
+            capture_output=True, text=True, timeout=SCREENSHOT_TIMEOUT_SEC,
+        )
+    except subprocess.TimeoutExpired:
+        logger.error("[portfolio_snapshot] capture timed out after %ss",
+                     SCREENSHOT_TIMEOUT_SEC)
+        return False
+    except Exception as e:
+        logger.error("[portfolio_snapshot] could not run capture: %s", e)
+        return False
+
+    if proc.returncode != 0:
+        logger.error("[portfolio_snapshot] capture failed rc=%s: %s",
+                     proc.returncode, (proc.stderr or "").strip()[:400])
+        return False
+    if not os.path.exists(out_path) or os.path.getsize(out_path) == 0:
+        logger.error("[portfolio_snapshot] capture produced no image")
+        return False
+    return True
+
+
+def _portfolio_summary(db) -> dict:
+    """Equity / today's P&L / open count, mirroring the daily digest's maths."""
+    open_positions = db.query(PaperTrade).filter_by(status="open").all()
+    closed = db.query(PaperTrade).filter(PaperTrade.status != "open").all()
+
+    all_realized = sum((t.realized_pnl_inr or 0) for t in closed)
+    unrealized_total = sum((t.unrealized_pnl_inr or 0) for t in open_positions)
+    notional_in_open = sum((t.notional_inr or 0) for t in open_positions)
+    cash = _starting_capital_inr() + all_realized - notional_in_open
+
+    today = datetime.utcnow().date()
+    realized_today = sum(
+        (t.realized_pnl_inr or 0) for t in closed
+        if t.closed_at is not None and t.closed_at.date() == today
+    )
+    return {
+        "equity": cash + notional_in_open + unrealized_total,
+        "realized_today": realized_today,
+        "unrealized": unrealized_total,
+        "open_n": len(open_positions),
+    }
+
+
+def _render_snapshot_email(summary: dict) -> tuple[str, str, str]:
+    """(subject, html, text). The summary line must stand alone — some
+    clients block images by default."""
+    stamp = datetime.now().strftime("%d-%b %H:%M")
+    today_pnl = summary["realized_today"] + summary["unrealized"]
+    subject = (f"[PORTFOLIO] {stamp} | equity Rs {summary['equity']:,.0f} | "
+               f"today {today_pnl:+,.0f}")
+    line = (f"Equity Rs {summary['equity']:,.0f}  |  "
+            f"Today {today_pnl:+,.0f}  |  "
+            f"{summary['open_n']} open positions")
+    text = f"{line}\n\n(Screenshot of the portfolio dashboard is attached.)"
+    html = (
+        f'<div style="font-family:system-ui,sans-serif">'
+        f'<p style="font-size:15px;margin:0 0 12px">{line}</p>'
+        f'<img src="cid:{PORTFOLIO_IMAGE_CID}" '
+        f'style="max-width:100%;border-radius:8px" alt="portfolio">'
+        f'</div>'
+    )
+    return subject, html, text
+
+
+def portfolio_snapshot_job():
+    """
+    Every 2 hours: screenshot the portfolio dashboard and email it.
+
+    Best-effort throughout. A dead frontend, a browser failure or an SMTP
+    outage must never disturb the trading scheduler, so every path is caught
+    and recorded on the SchedulerJobRun row instead of raising.
+    """
+    db = SessionLocal()
+    run = SchedulerJobRun(job_name="portfolio_snapshot")
+    db.add(run); db.commit()
+
+    fd, png_path = tempfile.mkstemp(suffix=".png", prefix="portfolio-")
+    os.close(fd)
+
+    try:
+        if not _run_screenshot_subprocess(FRONTEND_URL, png_path):
+            run.status = "error"
+            run.summary = f"screenshot capture failed for {FRONTEND_URL}"
+            return
+
+        summary = _portfolio_summary(db)
+        subject, html, text = _render_snapshot_email(summary)
+
+        try:
+            send_html_email_with_image(subject, html, text, png_path)
+        except Exception as e:
+            run.status = "error"
+            run.error = str(e)
+            logger.exception("[portfolio_snapshot] email failed")
+            return
+
+        db.add(EmailLog(
+            email_type="portfolio_snapshot",
+            recipient=os.getenv("EMAIL_RECIPIENT", ""),
+            subject=subject, status="sent",
+        ))
+        run.status = "success"
+        run.summary = (f"equity Rs {summary['equity']:,.0f}, "
+                       f"{summary['open_n']} open")
+    except Exception as e:
+        run.status = "error"
+        run.error = str(e)
+        logger.exception("[portfolio_snapshot] fatal error")
+    finally:
+        try:
+            if os.path.exists(png_path):
+                os.remove(png_path)
+        except OSError as e:
+            logger.warning("[portfolio_snapshot] temp cleanup failed: %s", e)
         run.finished_at = datetime.utcnow()
         db.commit()
         db.close()

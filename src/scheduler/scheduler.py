@@ -5,11 +5,11 @@ Two ways to invoke `start()`:
 - embedded_in_api=True  -> called from FastAPI startup hook (in-process)
 - embedded_in_api=False -> called from `python -m src.scheduler.worker`
 
-Both modes register the same 15 jobs (16 add_job calls including the duplicate instant_emit) — Phases 2-4b-iii+token+proposal-expiry: news_poll, proactive_scan,
+Both modes register the same 18 jobs (19 add_job calls including the duplicate instant_emit) — Phases 2-4b-iii+token+proposal-expiry: news_poll, proactive_scan,
 thesis_expiry, cache_cleanup, instant_emit, mark_to_market, daily_digest,
 thesis_reeval, option_translation, option_proactive, commodity_emit,
 commodity_proactive, mcx_universe_refresh, token_usage_report,
-proposal_expiry) against the same in-process BackgroundScheduler.
+proposal_expiry, portfolio_snapshot) against the same in-process BackgroundScheduler.
 The flag is purely for reporting via /scheduler/status.
 """
 from typing import Optional
@@ -49,7 +49,7 @@ def _seed_active_sectors_if_empty() -> None:
 
 def start(embedded_in_api: bool = True) -> BackgroundScheduler:
     """
-    Initialise and start the BackgroundScheduler with all 16 jobs.
+    Initialise and start the BackgroundScheduler with all 18 jobs.
 
     Idempotent: a second call returns the existing scheduler.
     """
@@ -252,6 +252,25 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
         # First Monday of each month at 09:30 IST — same idiom as option_proactive
         CronTrigger(day="1-7", day_of_week="mon", hour=9, minute=30, timezone=IST),
         id="commodity_proactive",
+        coalesce=True,
+        max_instances=1,
+        replace_existing=True,
+    )
+
+    # Portfolio dashboard screenshot, emailed every 2 hours 09:00-23:00 IST
+    # Mon-Fri (8/day). Spans both the NSE session and the MCX evening session;
+    # nothing overnight or at weekends when the book doesn't move.
+    from src.notifier.jobs import portfolio_snapshot_job
+
+    sched.add_job(
+        portfolio_snapshot_job,
+        CronTrigger(
+            day_of_week="mon-fri",
+            hour="9-23/2",
+            minute=0,
+            timezone=IST,
+        ),
+        id="portfolio_snapshot",
         coalesce=True,
         max_instances=1,
         replace_existing=True,

@@ -9,6 +9,16 @@ from src.notifier.jobs import instant_emit_job, daily_digest_job
 from src.options.approval import approve_proposal
 
 
+@pytest.fixture(autouse=True)
+def _enable_instant_call_emails(monkeypatch):
+    """Per-signal call emails ship disabled (INSTANT_CALL_EMAILS_ENABLED, off
+    since 2026-08-03). These tests cover that path, so switch it on for them —
+    the code must keep working if it is ever re-enabled."""
+    import src.notifier.jobs as _jobs
+    monkeypatch.setattr(_jobs, "INSTANT_CALL_EMAILS_ENABLED", True)
+
+
+
 @pytest.mark.integration
 def test_instant_emit_dedupes_paper_trades_and_emails(in_memory_db, monkeypatch):
     """Same call run 3x → exactly one proposal, one email; approving that one

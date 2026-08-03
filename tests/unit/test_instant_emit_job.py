@@ -13,6 +13,16 @@ from src.notifier.jobs import instant_emit_job
 
 
 @pytest.fixture(autouse=True)
+def _enable_instant_call_emails(monkeypatch):
+    """Per-signal call emails ship disabled (INSTANT_CALL_EMAILS_ENABLED, off
+    since 2026-08-03). These tests cover that path, so switch it on for them —
+    the code must keep working if it is ever re-enabled."""
+    import src.notifier.jobs as _jobs
+    monkeypatch.setattr(_jobs, "INSTANT_CALL_EMAILS_ENABLED", True)
+
+
+
+@pytest.fixture(autouse=True)
 def _propose_all_buckets(monkeypatch):
     # These tests exercise proposal/MCX/no-price mechanics across all conflict
     # buckets, not the Confirmed-only selectivity gate — widen it here.

@@ -12,6 +12,16 @@ from src.notifier.jobs import instant_emit_job, mark_to_market_job
 from src.options.approval import approve_proposal
 
 
+@pytest.fixture(autouse=True)
+def _enable_instant_call_emails(monkeypatch):
+    """Per-signal call emails ship disabled (INSTANT_CALL_EMAILS_ENABLED, off
+    since 2026-08-03). These tests cover that path, so switch it on for them —
+    the code must keep working if it is ever re-enabled."""
+    import src.notifier.jobs as _jobs
+    monkeypatch.setattr(_jobs, "INSTANT_CALL_EMAILS_ENABLED", True)
+
+
+
 @pytest.mark.integration
 def test_phase3_e2e_high_conviction_call_to_target_close(
     in_memory_db, monkeypatch, tmp_path,

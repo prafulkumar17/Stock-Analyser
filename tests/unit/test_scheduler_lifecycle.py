@@ -30,6 +30,7 @@ def test_start_returns_scheduler_with_all_jobs(monkeypatch):
         "commodity_emit", "commodity_proactive",
         "mcx_universe_refresh", "token_usage_report",
         "proposal_expiry", "performance_report", "auto_approve",
+        "portfolio_snapshot",
     }
 
 
