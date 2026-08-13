@@ -18,6 +18,12 @@ from src.options.ledger_helpers import evaluate_exit_option
 def _isolate(monkeypatch):
     monkeypatch.setattr(helpers.paper_broker, "mirror_close", lambda *a, **k: None)
     monkeypatch.setattr(helpers, "THETA_EXIT_PCT", 0.0)  # keep decay out of it
+    # This file exercises excursion tracking (mfe_inr/mae_inr), not exit
+    # policy. Zero out both option-trail arms so a big favourable mark
+    # followed by a pullback (e.g. 200 then 120 in the test below) doesn't
+    # get closed out by the trail before the excursion assertions run.
+    monkeypatch.setattr(helpers, "OPTION_TRAIL_BE_ARM_PCT", 0.0)
+    monkeypatch.setattr(helpers, "OPTION_TRAIL_ARM_PCT", 0.0)
 
 
 def _trade(db, premium=150.0):
