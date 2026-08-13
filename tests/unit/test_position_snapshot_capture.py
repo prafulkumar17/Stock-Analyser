@@ -68,8 +68,11 @@ def test_capture_writes_one_row(in_memory_db, _fake_ohlc):
     assert row.trade_id == "t1"
     assert row.snapshot_date == date.today()
     assert row.rsi is not None
-    assert row.atr_pct is not None
-    assert row.sma_50_distance_pct is not None
+    # Pin the derived values, not just their presence: these two columns are
+    # computed here rather than read from the indicator dict, so a formula
+    # bug would still produce a non-None number and pass a bare not-None check.
+    assert row.sma_50_distance_pct == pytest.approx(-3.34)   # 100*(100.0-103.46)/103.46
+    assert row.atr_pct == pytest.approx(1.6)                 # 100*1.6/100.0
     assert row.volume_trend is not None
 
 
@@ -149,3 +152,16 @@ def test_options_are_skipped(in_memory_db, _fake_ohlc):
 
     assert capture_snapshot(in_memory_db, t) is False
     assert in_memory_db.query(PositionSnapshot).count() == 0
+
+
+def test_commit_failure_does_not_propagate(in_memory_db, _fake_ohlc, monkeypatch):
+    """A failed write must not escape into the marking loop.
+
+    mark_to_market shares one session across every open trade, so an
+    un-rolled-back failure here would break every trade evaluated after it.
+    """
+    t = _trade(in_memory_db)
+    monkeypatch.setattr(type(in_memory_db), "commit",
+                        lambda self: (_ for _ in ()).throw(RuntimeError("db locked")))
+
+    assert capture_snapshot(in_memory_db, t) is False

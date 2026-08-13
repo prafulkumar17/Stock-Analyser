@@ -64,9 +64,21 @@ def capture_snapshot(db: Session, trade: PaperTrade) -> bool:
         return False
 
     today = date.today()
-    existing = (db.query(PositionSnapshot)
-                  .filter_by(trade_id=trade.trade_id, snapshot_date=today)
-                  .first())
+    # mark_to_market shares one session across every open trade in the loop
+    # (jobs.py opens it once and reuses it). If a DB call here raises and is
+    # left un-rolled-back, the session stays poisoned and every subsequent
+    # trade's db.query(...) in the same run raises too — one bad snapshot
+    # would cascade into the rest of the run. Guard every DB call for that
+    # reason, not as defensive noise.
+    try:
+        existing = (db.query(PositionSnapshot)
+                      .filter_by(trade_id=trade.trade_id, snapshot_date=today)
+                      .first())
+    except Exception as e:
+        db.rollback()
+        logger.warning("[snapshot] could not check existing row for %s: %s",
+                        trade.trade_id, e)
+        return False
     if existing is not None:
         return False
 
@@ -85,24 +97,33 @@ def capture_snapshot(db: Session, trade: PaperTrade) -> bool:
     if trade.opened_at is not None:
         days_open = (datetime.utcnow() - trade.opened_at).days
 
-    db.add(PositionSnapshot(
-        trade_id=trade.trade_id,
-        ticker=trade.ticker,
-        snapshot_date=today,
-        captured_at=datetime.utcnow(),
-        rsi=ind.get("rsi"),
-        macd_histogram=ind.get("macd_histogram"),
-        sma_50_distance_pct=sma_dist,
-        atr_pct=atr_pct,
-        # NB: the indicator dict's key is "volume_trend", not "trend" — using
-        # the wrong key here writes NULL forever and the gap is invisible.
-        volume_trend=ind.get("volume_trend"),
-        news_count_24h=None,      # wired when the news series exists
-        news_sentiment=None,
-        unrealized_pnl_inr=trade.unrealized_pnl_inr,
-        mfe_inr=trade.mfe_inr,
-        mae_inr=trade.mae_inr,
-        days_open=days_open,
-    ))
-    db.commit()
+    try:
+        db.add(PositionSnapshot(
+            trade_id=trade.trade_id,
+            ticker=trade.ticker,
+            snapshot_date=today,
+            captured_at=datetime.utcnow(),
+            rsi=ind.get("rsi"),
+            macd_histogram=ind.get("macd_histogram"),
+            sma_50_distance_pct=sma_dist,
+            atr_pct=atr_pct,
+            # NB: the indicator dict's key is "volume_trend", not "trend" —
+            # using the wrong key here writes NULL forever and the gap is
+            # invisible.
+            volume_trend=ind.get("volume_trend"),
+            news_count_24h=None,      # wired when the news series exists
+            news_sentiment=None,
+            unrealized_pnl_inr=trade.unrealized_pnl_inr,
+            mfe_inr=trade.mfe_inr,
+            mae_inr=trade.mae_inr,
+            days_open=days_open,
+        ))
+        db.commit()
+    except Exception as e:
+        # Same reasoning as the existence-check guard above: a failed commit
+        # left un-rolled-back poisons the shared session for every trade
+        # evaluated after this one in the same mark_to_market run.
+        db.rollback()
+        logger.warning("[snapshot] could not record %s: %s", trade.trade_id, e)
+        return False
     return True
