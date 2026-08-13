@@ -17,7 +17,7 @@
 - Defaults: equity `TRAIL_BE_ARM_PCT=0.5`, `TRAIL_ARM_PCT=1.0`, `TRAIL_KEEP_PCT=60`; options `OPTION_TRAIL_BE_ARM_PCT=5`, `OPTION_TRAIL_ARM_PCT=10`, `OPTION_TRAIL_KEEP_PCT=50`.
 - `BE_ARM_PCT` and `ARM_PCT` are percentages of `notional_inr`. `KEEP_PCT` is a percentage of the peak *gain* (`mfe_inr`). Different denominators, deliberately.
 - Run pytest with `-p no:randomly` when verifying a single test file — the suite has `pytest-randomly` installed and order-dependent flakes exist.
-- Baseline before this work: **826 passed, 7 failed, 4 skipped.** Those 7 failures are pre-existing and must not grow. They are: `test_brain_reverse::test_reverse_flow`, `test_brain_atomicity`, `test_brain_e2e`, `test_commodity_job`, `test_mcx_technical_agent`, `test_mtm_options_dispatch`, `test_proposals_service`.
+- Baseline on this branch, measured: **823 passed, 7 failed, 4 skipped.** Those 7 failures are pre-existing and must not grow. They are: `test_brain_reverse::test_reverse_flow`, `test_brain_atomicity`, `test_brain_e2e`, `test_commodity_job`, `test_mcx_technical_agent`, `test_mtm_options_dispatch`, `test_proposals_service`.
 - Any new option test using ≤5 DTE **must** pin the clock by monkeypatching `helpers._now_ist`, or it will pass in the morning and fail after 15:15 IST.
 - Build option expiries as `date.today() + timedelta(days=dte)`, never off a hardcoded base date. The expiry-day-minus-1 rule reads `date.today()` directly (`ledger_helpers.py:281`) and is **not** redirected by pinning `_now_ist`, so a fixed base date drifts into that rule as the calendar advances. (`tests/unit/test_option_no_overnight_expiry_week.py:57` has this latent bug already — pre-existing, out of scope here, but do not copy the pattern.)
 
@@ -1337,7 +1337,7 @@ git commit -m "feat(analysis): capture daily indicator state for open positions"
 - [ ] **Step 1: Run the full suite**
 
 Run: `python -m pytest tests/ -q -p no:randomly`
-Expected: **860 passed, 7 failed, 4 skipped** — 826 + 34 new. The 7 failures must be exactly the pre-existing set listed in Global Constraints. Any other failure is a regression: fix it before continuing.
+Expected: **872 passed, 7 failed, 4 skipped** — 823 baseline + 49 new (13 + 14 + 11 + 2 + 2 + 7). The 7 failures must be exactly the pre-existing set listed in Global Constraints. Any other failure is a regression: fix it before continuing.
 
 - [ ] **Step 2: Verify the deployment impact against the live book**
 
