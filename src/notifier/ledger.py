@@ -30,6 +30,7 @@ from src.notifier.trade_guard import (
     record_rejection,
     validate_exit_levels,
 )
+from src.notifier.trail import trail_floor_inr
 
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,18 @@ logger = logging.getLogger(__name__)
 
 TRADE_SIZE_INR = float(os.getenv("LEDGER_TRADE_SIZE_INR", "10000"))
 STARTING_CAPITAL_INR = float(os.getenv("LEDGER_STARTING_CAPITAL_INR", "1000000"))
+
+# Trailing exit. Levels used to be set once at open and never revised: across
+# 374 closed trades the book peaked at +1,13,239 unrealized and booked -16,854.
+# closed_target kept 83% of its peak; closed_time kept 0% of +35,543 over 130
+# trades. Once a position has run far enough, its floor ratchets up behind it.
+#
+# BE_ARM/ARM are percentages of notional; KEEP is a percentage of the peak gain.
+# Simulated on the closed book at these values: equity -6,529 -> +12,253.
+# Set either arm to 0 to disable that tier.
+TRAIL_BE_ARM_PCT = float(os.getenv("TRAIL_BE_ARM_PCT", "0.5"))
+TRAIL_ARM_PCT = float(os.getenv("TRAIL_ARM_PCT", "1.0"))
+TRAIL_KEEP_PCT = float(os.getenv("TRAIL_KEEP_PCT", "60"))
 
 # RISK_PER_TRADE_INR / MAX_NOTIONAL_INR: retained for backward compatibility
 # (other modules/tests still reference them) but no longer used for equity
@@ -301,7 +314,7 @@ class PaperTradeLedger:
         """
         Evaluate exit triggers for an open trade. Returns True if closed.
 
-        Trigger order: target hit -> stop hit -> time expired.
+        Trigger order: target hit -> stop hit -> trail -> time expired.
         Updates MTM if no trigger fires.
         """
         if trade.status != "open":
@@ -328,7 +341,24 @@ class PaperTradeLedger:
                 paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
                 return True
 
-        # 3. Time expired
+        # 3. Trailing exit — the position has given back too much of its peak.
+        #    Books at the live mark, not the computed floor: deliberately more
+        #    conservative than target/stop, which book at the level.
+        floor = trail_floor_inr(
+            trade.mfe_inr, trade.notional_inr,
+            TRAIL_BE_ARM_PCT, TRAIL_ARM_PCT, TRAIL_KEEP_PCT,
+        )
+        if floor is not None:
+            pnl_now = self._pnl_inr(trade.direction, trade.entry_price,
+                                    current_price, trade.quantity)
+            if pnl_now <= floor:
+                self._close(trade, exit_price=current_price,
+                            reason="closed_trail")
+                paper_broker.mirror_close(
+                    trade, exit_reason=trade.exit_reason or "exit")
+                return True
+
+        # 4. Time expired
         if trade.expires_at is not None and datetime.utcnow() >= trade.expires_at:
             self._close(trade, exit_price=current_price, reason="closed_time")
             paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
