@@ -430,6 +430,44 @@ class PositionAnalysisResult(Base):
     error = Column(Text, nullable=True)
 
 
+class PositionSnapshot(Base):
+    """Daily indicator + news state for one open position.
+
+    Phase-2 groundwork. Nothing reads this yet — it exists so that an
+    indicator- or news-confirmed exit can eventually be backtested. Today that
+    is impossible: position_analysis_results, stock_analyses and news_articles
+    are all empty, and scan_results holds one-off scans rather than a
+    per-position time series.
+
+    One row per (trade_id, snapshot_date), written on the first mark of each
+    day by mark_to_market.
+    """
+    __tablename__ = "position_snapshots"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    trade_id = Column(String, index=True)      # soft ref — no cascade
+    ticker = Column(String, index=True)
+    snapshot_date = Column(Date, index=True)
+    captured_at = Column(DateTime, default=datetime.utcnow)
+
+    # Technicals — all nullable; an unpriceable ticker still records position state.
+    rsi = Column(Float, nullable=True)
+    macd_histogram = Column(Float, nullable=True)
+    sma_50_distance_pct = Column(Float, nullable=True)
+    atr_pct = Column(Float, nullable=True)
+    volume_trend = Column(String, nullable=True)
+
+    # News over the trailing 24h.
+    news_count_24h = Column(Integer, nullable=True)
+    news_sentiment = Column(Float, nullable=True)
+
+    # Position state at capture time.
+    unrealized_pnl_inr = Column(Float, nullable=True)
+    mfe_inr = Column(Float, nullable=True)
+    mae_inr = Column(Float, nullable=True)
+    days_open = Column(Integer, nullable=True)
+
+
 class SandboxOrder(Base):
     """Append-only event log of Upstox sandbox order attempts.
 
