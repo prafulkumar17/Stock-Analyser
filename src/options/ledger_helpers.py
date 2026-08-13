@@ -5,8 +5,8 @@ Option-specific ledger helpers.
 a PaperTrade for an option position. Idempotent on call_id.
 
 `evaluate_exit_option(db, trade, current_premium)` — evaluates exit triggers
-(target/stop/expiry-day-minus-1) and closes the position if any fires.
-Returns True if closed, False otherwise.
+(target/stop/trail/theta/expiry-day-minus-1/EOD) and closes the position if
+any fires. Returns True if closed, False otherwise.
 """
 import logging
 import os
@@ -24,6 +24,7 @@ from src.notifier.trade_guard import (
     record_rejection,
     validate_exit_levels,
 )
+from src.notifier.trail import trail_floor_inr
 from src.options.chain_fetcher import OptionSnapshot
 
 
@@ -74,6 +75,17 @@ THETA_EXIT_MIN_DTE = int(os.getenv("OPTION_THETA_EXIT_MIN_DTE", "3"))
 # Set OPTION_EOD_CLOSE_DTE=0 to disable.
 OPTION_EOD_CLOSE_DTE = int(os.getenv("OPTION_EOD_CLOSE_DTE", "5"))
 OPTION_EOD_CLOSE_TIME_IST = os.getenv("OPTION_EOD_CLOSE_TIME_IST", "15:15")
+
+# Trailing exit for options. Same two tiers as equity, wider thresholds:
+# premium moves roughly 80x the underlying's percentage move, so an equity-scale
+# 1% arm would trigger on noise.
+#
+# On 2026-08-13 six legs closed by the EOD rule had a combined peak of +20,815
+# and booked -1,185. Simulated on the closed option book: -10,325 -> +21,184.
+# Set either arm to 0 to disable that tier.
+OPTION_TRAIL_BE_ARM_PCT = float(os.getenv("OPTION_TRAIL_BE_ARM_PCT", "5"))
+OPTION_TRAIL_ARM_PCT = float(os.getenv("OPTION_TRAIL_ARM_PCT", "10"))
+OPTION_TRAIL_KEEP_PCT = float(os.getenv("OPTION_TRAIL_KEEP_PCT", "50"))
 
 _IST = ZoneInfo("Asia/Kolkata")
 
@@ -224,7 +236,7 @@ def evaluate_exit_option(
     """
     Evaluate exit triggers for an open option trade.
 
-    Trigger order: target → stop → expiry-day-minus-1.
+    Trigger order: target → stop → trail → theta → expiry-day-minus-1 → EOD.
     Closes the trade if any trigger fires; otherwise marks unrealized P&L.
     Returns True if closed.
     """
@@ -262,7 +274,22 @@ def evaluate_exit_option(
         paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
         return True
 
-    # 3. Theta burn — decay is eating too much of what's left to recover from.
+    # 3. Trailing exit — the position has given back too much of its peak.
+    #    Books at the live premium, not the computed floor.
+    floor = trail_floor_inr(
+        trade.mfe_inr, trade.notional_inr,
+        OPTION_TRAIL_BE_ARM_PCT, OPTION_TRAIL_ARM_PCT, OPTION_TRAIL_KEEP_PCT,
+    )
+    if floor is not None:
+        pnl_now = (current_premium - trade.entry_price) * trade.quantity
+        if pnl_now <= floor:
+            _close(trade, exit_price=current_premium, reason="closed_trail")
+            db.commit()
+            paper_broker.mirror_close(
+                trade, exit_reason=trade.exit_reason or "exit")
+            return True
+
+    # 4. Theta burn — decay is eating too much of what's left to recover from.
     #    Suppressed inside THETA_EXIT_MIN_DTE days of expiry, where a high
     #    theta/premium ratio is normal rather than a signal.
     if (THETA_EXIT_PCT > 0 and trade.current_theta and current_premium > 0
@@ -273,7 +300,7 @@ def evaluate_exit_option(
             paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
             return True
 
-    # 4. Expiry-day-minus-1 forced close. Runs BEFORE the end-of-day rule: on
+    # 5. Expiry-day-minus-1 forced close. Runs BEFORE the end-of-day rule: on
     #    expiry eve both fire at the same premium, and "closed_time" is the
     #    more specific reason for that exit.
     if trade.option_expiry is not None:
@@ -284,7 +311,7 @@ def evaluate_exit_option(
             paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
             return True
 
-    # 5. End-of-day close inside expiry week — don't carry option leverage
+    # 6. End-of-day close inside expiry week — don't carry option leverage
     #    through a session break.
     if _should_close_for_eod(trade):
         _close(trade, exit_price=current_premium, reason="closed_eod")
