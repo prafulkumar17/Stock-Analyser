@@ -111,11 +111,19 @@ def start(embedded_in_api: bool = True) -> BackgroundScheduler:
     # open silently absorbs the overnight gap. Constrain to NSE market hours.
     # news_poll keeps running 24/7 so brain_calls still accumulate from
     # after-hours news; they're picked up by the next instant_emit tick after open.
+    #
+    # Starts at 10:00, not 09:00. The opening auction was the entire equity
+    # loss in the ledger — entries between 09:00 and 10:00 returned -8,682 over
+    # 124 trades at a 33% win rate, while 10:00-close returned +776 over 183 at
+    # 52%. `news_poll` accumulates overnight calls 24/7 and this job was
+    # emptying that backlog into the auction, where the gap had already priced
+    # it in. The 45 minutes of extra latency costs nothing on a multi-day
+    # horizon; MAX_NEWS_AGE_HOURS in jobs.py drops what has genuinely gone off.
     sched.add_job(
         instant_emit_job,
         CronTrigger(
             day_of_week="mon-fri",
-            hour="9-15",
+            hour="10-15",
             minute="*/5",
             timezone=IST,
         ),

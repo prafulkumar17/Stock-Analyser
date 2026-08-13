@@ -70,6 +70,18 @@ THESIS_REEVAL_ALLOW_REVERSE = os.getenv("THESIS_REEVAL_ALLOW_REVERSE", "0") == "
 # SELL/REVERSE are unaffected. Fails OPEN if the regime can't be determined.
 REGIME_FILTER_ENABLED = os.getenv("ENABLE_REGIME_FILTER", "1") == "1"
 
+# News-staleness gate: refuse to trade a call whose source article is older
+# than this many hours. `news_poll` runs 24/7, so calls accumulate overnight
+# and were being acted on at the next open — by which time the gap had already
+# priced the story in. In the ledger, calls entered on news >=6h old carried
+# -8,184 across 127 trades, while calls on fresher news were near flat.
+#
+# The age distribution is bimodal (p50 = 0.8h, p75 = 16.9h), so 6h separates
+# "reacting to news" from "reacting to yesterday" without much in between.
+# Fails OPEN on a missing timestamp — unknown age is not evidence of
+# staleness. Set MAX_NEWS_AGE_HOURS=0 to disable.
+MAX_NEWS_AGE_HOURS = float(os.getenv("MAX_NEWS_AGE_HOURS", "6"))
+
 # Selectivity: only propose trades from these conflict buckets. Default is
 # Confirmed-only — in the paper history News-only and Conflicted signals were
 # ~72% of trades and net-negative. We deliberately do NOT gate on conviction:
@@ -93,6 +105,19 @@ def _is_instant_criteria(call: BrainCall) -> bool:
             and call.tier_depth == 1
             and call.tier_conflict == "Confirmed"
             and (call.conviction or 0.0) >= INSTANT_EMAIL_MIN_CONVICTION)
+
+
+def _is_stale_news(call: BrainCall) -> bool:
+    """True when the call's source news is too old to still be tradeable.
+
+    Fails open: a call with no timestamp has unknown age, which is not the
+    same as being stale, and dropping it would silently lose signals whenever
+    the brain omits the field.
+    """
+    if MAX_NEWS_AGE_HOURS <= 0 or call.timestamp is None:
+        return False
+    age_hours = (datetime.utcnow() - call.timestamp).total_seconds() / 3600.0
+    return age_hours > MAX_NEWS_AGE_HOURS
 
 
 def _is_soft_notify_criteria(call: BrainCall) -> bool:
@@ -150,6 +175,7 @@ def instant_emit_job(mcx_only: bool = False):
     skipped_no_price = 0
     skipped_regime = 0
     skipped_tier = 0
+    skipped_stale = 0
     try:
         # Market regime, evaluated once per run (fail-open on None).
         regime_bullish = None
@@ -179,6 +205,22 @@ def instant_emit_job(mcx_only: bool = False):
 
         for call in new_calls:
             try:
+                # Staleness gate FIRST — before the soft-notify email and
+                # before pricing. A call riding day-old news is not worth an
+                # email, a quote request, or a position. No shadow_signal is
+                # recorded: that table already holds 290k unresolved rows and
+                # recording one would cost the price fetch we just avoided.
+                if _is_stale_news(call):
+                    skipped_stale += 1
+                    logger.info(
+                        "[instant_emit] stale news — skipping %s (%s), "
+                        "article age %.1fh > %.1fh",
+                        call.ticker, call.call_id,
+                        (datetime.utcnow() - call.timestamp).total_seconds() / 3600.0,
+                        MAX_NEWS_AGE_HOURS,
+                    )
+                    continue
+
                 # Soft notify FIRST — fires regardless of whether the trade
                 # opens. Decoupled from the trade-lifecycle so the user still
                 # sees high-conviction News-only signals when the price layer
@@ -303,6 +345,7 @@ def instant_emit_job(mcx_only: bool = False):
         run.status = "success"
         run.summary = (f"{proposed_count} proposals created, "
                        f"{skipped_tier} skipped_tier, "
+                       f"{skipped_stale} skipped_stale, "
                        f"{skipped_regime} skipped_regime, "
                        f"{emails_sent} emails sent, "
                        f"{soft_emails_sent} soft emails sent, "

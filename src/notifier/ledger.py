@@ -81,18 +81,35 @@ MIN_STOP_PCT = float(os.getenv("LEDGER_MIN_STOP_PCT", "0.01"))
 MAX_TARGET_PCT = float(os.getenv("LEDGER_MAX_TARGET_PCT", "0.06"))
 
 
+def _is_short(direction: str) -> bool:
+    """
+    True for directions that profit when the price falls.
+
+    REVERSE means "flip the prior long thesis", and `_pnl_inr` has always
+    priced it with the short formula. It therefore needs short-shaped levels
+    (stop ABOVE entry, target BELOW) and a short exit test — treating it as
+    directionless left 77 positions running unbounded to `expires_at` with a
+    stop that could never be hit.
+    """
+    return direction in ("SELL", "REVERSE")
+
+
+def _is_directional(direction: str) -> bool:
+    """True for any direction carrying a price-based exit plan."""
+    return direction == "BUY" or _is_short(direction)
+
+
 def _clamp_levels(
     direction: str, fill: Optional[float],
     stop_loss: Optional[float], target_price: Optional[float],
 ) -> tuple[Optional[float], Optional[float]]:
-    """Clamp stop/target distance off `fill` for BUY/SELL trades.
+    """Clamp stop/target distance off `fill` for directional trades.
 
     Stop distance is bounded to [MIN_STOP_PCT, MAX_STOP_PCT]; target distance is
     capped at MAX_TARGET_PCT. Levels are re-derived on the correct side of the
-    fill for the direction. Non-BUY/SELL directions (REVERSE) are returned
-    unchanged — they do not auto-exit on price.
+    fill for the direction — long above/below the fill, short mirrored.
     """
-    if direction not in ("BUY", "SELL") or fill is None or fill <= 0:
+    if not _is_directional(direction) or fill is None or fill <= 0:
         return stop_loss, target_price
     if stop_loss is not None:
         dist = max(MIN_STOP_PCT, min(abs(fill - stop_loss) / fill, MAX_STOP_PCT))
@@ -118,8 +135,8 @@ def _orient_levels_by_direction(
     "target-close" every short at a loss.
 
     Rule:
-      BUY  expects stop_loss <= entry <= target_price
-      SELL expects target_price <= entry <= stop_loss
+      BUY           expects stop_loss <= entry <= target_price
+      SELL/REVERSE  expects target_price <= entry <= stop_loss
     If both levels are present AND clearly inverted, swap them. Other
     arrangements (one missing, both on the same side of entry, etc.) are
     left alone — those are ambiguous and the brain may have intended them.
@@ -128,7 +145,7 @@ def _orient_levels_by_direction(
         return stop_loss, target_price
     if direction == "BUY" and target_price < entry < stop_loss:
         return target_price, stop_loss   # swapped
-    if direction == "SELL" and stop_loss < entry < target_price:
+    if _is_short(direction) and stop_loss < entry < target_price:
         return target_price, stop_loss   # swapped
     return stop_loss, target_price
 
@@ -138,10 +155,11 @@ def _ensure_oriented_levels(
     stop_loss: Optional[float], target_price: Optional[float],
 ) -> tuple[Optional[float], Optional[float]]:
     """
-    Guarantee a BUY/SELL trade has a stop AND target on the correct side of the
-    *actual fill* price, repairing — never dropping — what the brain got wrong.
+    Guarantee a directional trade has a stop AND target on the correct side of
+    the *actual fill* price, repairing — never dropping — what the brain got
+    wrong.
 
-    BUY  wants stop < fill < target.   SELL wants target < fill < stop.
+    BUY wants stop < fill < target.  SELL/REVERSE want target < fill < stop.
 
     The swap above only fixes cleanly-inverted pairs. It cannot fix the two
     real-world failures we see: (1) collapsed levels where entry==stop==target,
@@ -153,17 +171,17 @@ def _ensure_oriented_levels(
     zero-distance instant close) is re-derived from a percentage band off the
     fill. A level the brain already placed correctly is preserved.
 
-    Non-BUY/SELL directions (e.g. REVERSE) don't auto-exit on price, so they are
-    left untouched and fall through to `validate_exit_levels`.
+    Directions with no price-based exit plan are left untouched and fall
+    through to `validate_exit_levels`.
     """
-    if direction not in ("BUY", "SELL") or fill is None or fill <= 0:
+    if not _is_directional(direction) or fill is None or fill <= 0:
         return stop_loss, target_price
     if direction == "BUY":
         if stop_loss is None or stop_loss >= fill:
             stop_loss = round(fill * (1.0 - REPAIR_STOP_PCT), 2)
         if target_price is None or target_price <= fill:
             target_price = round(fill * (1.0 + REPAIR_TARGET_PCT), 2)
-    else:  # SELL
+    else:  # SELL / REVERSE — short
         if stop_loss is None or stop_loss <= fill:
             stop_loss = round(fill * (1.0 + REPAIR_STOP_PCT), 2)
         if target_price is None or target_price >= fill:
@@ -296,7 +314,7 @@ class PaperTradeLedger:
         # 1. Target hit (close AT target — optimistic execution per spec)
         if trade.target_price is not None:
             if (trade.direction == "BUY" and current_price >= trade.target_price) or \
-               (trade.direction == "SELL" and current_price <= trade.target_price):
+               (_is_short(trade.direction) and current_price <= trade.target_price):
                 self._close(trade, exit_price=trade.target_price,
                             reason="closed_target")
                 paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
@@ -305,7 +323,7 @@ class PaperTradeLedger:
         # 2. Stop hit
         if trade.stop_loss is not None:
             if (trade.direction == "BUY" and current_price <= trade.stop_loss) or \
-               (trade.direction == "SELL" and current_price >= trade.stop_loss):
+               (_is_short(trade.direction) and current_price >= trade.stop_loss):
                 self._close(trade, exit_price=trade.stop_loss, reason="closed_stop")
                 paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
                 return True
@@ -338,6 +356,25 @@ class PaperTradeLedger:
             return
         self._close(trade, exit_price=current_price, reason="closed_model_reset")
         paper_broker.mirror_close(trade, exit_reason="model_reset")
+
+    def close_for_level_bugfix(self, trade: PaperTrade, current_price: float) -> None:
+        """Flatten a position whose stored levels are oriented for the wrong side.
+
+        REVERSE trades opened before `evaluate_exit` handled shorts carry a stop
+        BELOW entry. Under the fixed exit test `current_price >= stop_loss` is
+        true straight away, which would close them AT that stop — booking a
+        fabricated profit on a short. Closing at the live price instead books
+        what the position is actually worth.
+
+        Uses status/reason "closed_reverse_bugfix", intentionally NOT in
+        performance_report.CLOSED_STATUSES: a bug cleanup says nothing about the
+        strategy (same rationale as close_for_model_reset).
+        """
+        if trade.status != "open":
+            return
+        self._close(trade, exit_price=current_price,
+                    reason="closed_reverse_bugfix")
+        paper_broker.mirror_close(trade, exit_reason="reverse_bugfix")
 
     def close_for_thesis_exit(self, trade: PaperTrade, current_price: float) -> None:
         """Close a trade because position_analyser returned EXIT."""

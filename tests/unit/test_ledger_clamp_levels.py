@@ -37,6 +37,17 @@ def test_sell_orientation_mirrored():
     assert target == pytest.approx(470.0)
 
 
-def test_reverse_direction_untouched():
-    stop, target = _clamp_levels("REVERSE", 500.0, 460.0, 550.0)
+def test_reverse_is_clamped_like_a_short():
+    """REVERSE flips a long thesis, so it clamps short-shaped — same as SELL.
+
+    This previously asserted the levels were left untouched, which is how 77
+    REVERSE positions came to carry a stop BELOW entry on a short.
+    """
+    stop, target = _clamp_levels("REVERSE", 500.0, 560.0, 450.0)
+    assert stop == pytest.approx(515.0)
+    assert target == pytest.approx(470.0)
+
+
+def test_non_directional_direction_untouched():
+    stop, target = _clamp_levels("HOLD", 500.0, 460.0, 550.0)
     assert stop == 460.0 and target == 550.0

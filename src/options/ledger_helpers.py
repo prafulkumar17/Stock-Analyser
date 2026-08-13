@@ -13,6 +13,7 @@ import os
 from datetime import datetime, date, timedelta
 from typing import Optional
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
@@ -44,6 +45,42 @@ OPTION_TARGET_RATIO = 2.0    # Exit when premium doubles
 # out rather than riding the terminal decay cliff. It also catches a position
 # whose premium has already caved in. Set OPTION_THETA_EXIT_PCT=0 to disable.
 THETA_EXIT_PCT = float(os.getenv("OPTION_THETA_EXIT_PCT", "0.15"))
+
+# ...but the ratio only *means* "decay is eating this position" while there is
+# still time for that to matter. Near expiry the denominator collapses, so a
+# healthy ATM option reads 30-50%/day purely as an artefact — on 2026-08-10
+# three 1-DTE NIFTY legs tripped the 15% threshold on the first mark after
+# entry and were sold 6 minutes after they were bought. Below this many days
+# to expiry the rule is suppressed; the expiry-day-minus-1 close already
+# handles the terminal window. Set OPTION_THETA_EXIT_MIN_DTE=0 to disable
+# the gate.
+THETA_EXIT_MIN_DTE = int(os.getenv("OPTION_THETA_EXIT_MIN_DTE", "3"))
+
+# No overnight holds inside expiry week.
+#
+# A long option carries delta x spot/entry leverage — ~80x for an ATM NIFTY
+# weekly — so the index does not need to move much to halve the premium. The
+# largest single option loss in the ledger was a NIFTY 24600 CE carried from
+# 09:40 on 08-06 to 12:20 on 08-07: the index moved -0.41% and the premium
+# lost 36% (-6,366 INR).
+#
+# A wider stop does not help. At 1.0x daily ATR instead of 0.5x, 15 of 42 real
+# legs land on the 10% floor — a 90% loss stop — and the losing stop-outs
+# roughly double. The exposure that actually cost money is the session break
+# itself: an overnight gap plus a night of theta, neither of which a stop can
+# sit in front of. So inside expiry week the position is flattened before the
+# bell and re-entered next session if the thesis still holds.
+#
+# Set OPTION_EOD_CLOSE_DTE=0 to disable.
+OPTION_EOD_CLOSE_DTE = int(os.getenv("OPTION_EOD_CLOSE_DTE", "5"))
+OPTION_EOD_CLOSE_TIME_IST = os.getenv("OPTION_EOD_CLOSE_TIME_IST", "15:15")
+
+_IST = ZoneInfo("Asia/Kolkata")
+
+
+def _now_ist() -> datetime:
+    """Wall-clock IST. Indirected so tests can pin the session time."""
+    return datetime.now(_IST)
 
 
 def options_enabled() -> bool:
@@ -225,15 +262,20 @@ def evaluate_exit_option(
         paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
         return True
 
-    # 3. Theta burn — decay is eating too much of what's left to recover from
-    if THETA_EXIT_PCT > 0 and trade.current_theta and current_premium > 0:
+    # 3. Theta burn — decay is eating too much of what's left to recover from.
+    #    Suppressed inside THETA_EXIT_MIN_DTE days of expiry, where a high
+    #    theta/premium ratio is normal rather than a signal.
+    if (THETA_EXIT_PCT > 0 and trade.current_theta and current_premium > 0
+            and not _within_theta_gate(trade)):
         if abs(trade.current_theta) / current_premium >= THETA_EXIT_PCT:
             _close(trade, exit_price=current_premium, reason="closed_theta")
             db.commit()
             paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
             return True
 
-    # 4. Expiry-day-minus-1 forced close
+    # 4. Expiry-day-minus-1 forced close. Runs BEFORE the end-of-day rule: on
+    #    expiry eve both fire at the same premium, and "closed_time" is the
+    #    more specific reason for that exit.
     if trade.option_expiry is not None:
         force_close_date = trade.option_expiry - timedelta(days=1)
         if date.today() >= force_close_date:
@@ -241,6 +283,14 @@ def evaluate_exit_option(
             db.commit()
             paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
             return True
+
+    # 5. End-of-day close inside expiry week — don't carry option leverage
+    #    through a session break.
+    if _should_close_for_eod(trade):
+        _close(trade, exit_price=current_premium, reason="closed_eod")
+        db.commit()
+        paper_broker.mirror_close(trade, exit_reason=trade.exit_reason or "exit")
+        return True
 
     # No exit — just MTM
     _mark(trade, current_premium)
@@ -267,6 +317,29 @@ def close_option_manually(
     db.commit()
     paper_broker.mirror_close(trade, exit_reason="closed_manual")
     return True
+
+
+def _should_close_for_eod(trade: PaperTrade) -> bool:
+    """True when an expiry-week position has reached the end-of-day cutoff.
+
+    A trade with no expiry on record cannot be assessed for expiry-week risk,
+    so it is left alone.
+    """
+    if OPTION_EOD_CLOSE_DTE <= 0 or trade.option_expiry is None:
+        return False
+    now = _now_ist()
+    if (trade.option_expiry - now.date()).days > OPTION_EOD_CLOSE_DTE:
+        return False
+    hh, _, mm = OPTION_EOD_CLOSE_TIME_IST.partition(":")
+    return (now.hour, now.minute) >= (int(hh), int(mm))
+
+
+def _within_theta_gate(trade: PaperTrade) -> bool:
+    """True when the trade is too close to expiry for the theta ratio to mean
+    anything. A trade with no expiry on record cannot be gated."""
+    if THETA_EXIT_MIN_DTE <= 0 or trade.option_expiry is None:
+        return False
+    return (trade.option_expiry - date.today()).days < THETA_EXIT_MIN_DTE
 
 
 def _close(trade: PaperTrade, exit_price: float, reason: str) -> None:
