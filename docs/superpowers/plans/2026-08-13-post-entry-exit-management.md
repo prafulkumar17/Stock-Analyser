@@ -19,6 +19,7 @@
 - Run pytest with `-p no:randomly` when verifying a single test file — the suite has `pytest-randomly` installed and order-dependent flakes exist.
 - Baseline before this work: **826 passed, 7 failed, 4 skipped.** Those 7 failures are pre-existing and must not grow. They are: `test_brain_reverse::test_reverse_flow`, `test_brain_atomicity`, `test_brain_e2e`, `test_commodity_job`, `test_mcx_technical_agent`, `test_mtm_options_dispatch`, `test_proposals_service`.
 - Any new option test using ≤5 DTE **must** pin the clock by monkeypatching `helpers._now_ist`, or it will pass in the morning and fail after 15:15 IST.
+- Build option expiries as `date.today() + timedelta(days=dte)`, never off a hardcoded base date. The expiry-day-minus-1 rule reads `date.today()` directly (`ledger_helpers.py:281`) and is **not** redirected by pinning `_now_ist`, so a fixed base date drifts into that rule as the calendar advances. (`tests/unit/test_option_no_overnight_expiry_week.py:57` has this latent bug already — pre-existing, out of scope here, but do not copy the pattern.)
 
 ---
 
@@ -574,15 +575,26 @@ def _theta_off(monkeypatch):
     monkeypatch.setattr(helpers, "THETA_EXIT_PCT", 0.0)
 
 
+def _ist_today_at(hh, mm):
+    """IST wall-clock time on TODAY's date.
+
+    Must stay on today's date, not a hardcoded one: the expiry-day-minus-1 rule
+    reads `date.today()` directly and is NOT redirected by pinning `_now_ist`.
+    A fixed base date plus a relative `dte` would drift into that rule as the
+    real calendar advances, and these tests would start failing on a date
+    nobody changed anything on.
+    """
+    return datetime.combine(date.today(), time(hh, mm), tzinfo=IST)
+
+
 @pytest.fixture(autouse=True)
 def _mid_session(monkeypatch):
-    """Pin to 11:00 IST on a fixed date.
+    """Pin to 11:00 IST today.
 
     Without this, expiry-week positions are force-closed after 15:15 IST and
     these tests would pass or fail depending on the time of day the suite runs.
     """
-    monkeypatch.setattr(helpers, "_now_ist",
-                        lambda: datetime(2026, 8, 12, 11, 0, tzinfo=IST))
+    monkeypatch.setattr(helpers, "_now_ist", lambda: _ist_today_at(11, 0))
 
 
 @pytest.fixture(autouse=True)
@@ -600,7 +612,7 @@ def _trade(db, *, premium=100.0, qty=100.0, mfe=None, dte=30,
         notional_inr=premium * qty, stop_loss=stop, target_price=target,
         opened_at=datetime.utcnow(),
         option_underlying="NIFTY", option_type="CE", option_strike=24500.0,
-        option_expiry=date(2026, 8, 12) + timedelta(days=dte),
+        option_expiry=date.today() + timedelta(days=dte),
         mfe_inr=mfe, mae_inr=0.0, current_theta=-5.0,
     )
     db.add(t); db.commit()
@@ -681,8 +693,7 @@ def test_trail_beats_the_expiry_minus_one_close(in_memory_db):
 def test_trail_beats_the_eod_close(in_memory_db, monkeypatch):
     """The 08-13 case: expiry week, past 15:15, position off its peak. The
     trail should own the exit rather than the EOD sweep."""
-    monkeypatch.setattr(helpers, "_now_ist",
-                        lambda: datetime(2026, 8, 12, 15, 20, tzinfo=IST))
+    monkeypatch.setattr(helpers, "_now_ist", lambda: _ist_today_at(15, 20))
     t = _trade(in_memory_db, mfe=3000.0, dte=3)
 
     closed = evaluate_exit_option(in_memory_db, t, current_premium=110.0)
@@ -693,8 +704,7 @@ def test_trail_beats_the_eod_close(in_memory_db, monkeypatch):
 
 def test_eod_still_fires_when_the_trail_is_not_armed(in_memory_db, monkeypatch):
     """The trail must not shadow the EOD rule for a position that never ran."""
-    monkeypatch.setattr(helpers, "_now_ist",
-                        lambda: datetime(2026, 8, 12, 15, 20, tzinfo=IST))
+    monkeypatch.setattr(helpers, "_now_ist", lambda: _ist_today_at(15, 20))
     t = _trade(in_memory_db, mfe=100.0, dte=3)
 
     closed = evaluate_exit_option(in_memory_db, t, current_premium=99.0)
