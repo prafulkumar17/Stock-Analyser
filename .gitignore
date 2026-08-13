@@ -41,3 +41,6 @@ archive/
 
 # Superpowers brainstorm artifacts
 .superpowers/
+
+# Claude Code worktrees — isolated scratch checkouts, never committed
+.claude/worktrees/
