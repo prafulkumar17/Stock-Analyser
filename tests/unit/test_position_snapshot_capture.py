@@ -1,0 +1,151 @@
+"""
+Daily indicator capture for open positions.
+
+Written from inside mark_to_market rather than a scheduled job: the host
+machine is off for much of market hours, which is why thesis_reeval (cron
+15:45 IST) has run 6 times in the system's life. A capture that rides the
+5-minute job runs whenever anything runs at all.
+"""
+import math
+from datetime import date, datetime, timedelta
+
+import pandas as pd
+import pytest
+
+import src.analysis.position_snapshot as snap_mod
+from src.analysis.position_snapshot import capture_snapshot
+from src.data.database import PaperTrade, PositionSnapshot
+
+
+@pytest.fixture(autouse=True)
+def _clear_ohlc_cache():
+    snap_mod._OHLC_CACHE.clear()
+    yield
+    snap_mod._OHLC_CACHE.clear()
+
+
+@pytest.fixture
+def _fake_ohlc(monkeypatch):
+    """60 rows of synthetic OHLCV — enough for the 50-row indicator minimum.
+
+    The series trends up but with genuine pullbacks. A strictly monotonic
+    series would have zero down-days, making RSI's gain/loss ratio infinite
+    and the indicator NaN — so the fixture must oscillate or the technicals
+    it is meant to exercise never compute.
+    """
+    def _fetch(ticker, period="6mo"):
+        n = 60
+        closes = [100.0 + i * 0.1 + 1.5 * math.sin(i / 2.0) for i in range(n)]
+        return pd.DataFrame({
+            "date": pd.date_range("2026-06-01", periods=n),
+            "open": [c - 0.2 for c in closes],
+            "high": [c + 0.8 for c in closes],
+            "low": [c - 0.8 for c in closes],
+            "close": closes,
+            "volume": [10000 + i * 10 for i in range(n)],
+        })
+    monkeypatch.setattr(snap_mod, "get_historical_prices", _fetch)
+
+
+def _trade(db, *, trade_id="t1", ticker="TEST.NS", days_ago=2):
+    t = PaperTrade(
+        trade_id=trade_id, call_id=f"c-{trade_id}", ticker=ticker,
+        direction="BUY", status="open", asset_class="equity",
+        entry_price=100.0, quantity=100.0, notional_inr=10000.0,
+        opened_at=datetime.utcnow() - timedelta(days=days_ago),
+        unrealized_pnl_inr=250.0, mfe_inr=300.0, mae_inr=-40.0,
+    )
+    db.add(t); db.commit()
+    return t
+
+
+def test_capture_writes_one_row(in_memory_db, _fake_ohlc):
+    t = _trade(in_memory_db)
+
+    assert capture_snapshot(in_memory_db, t) is True
+
+    row = in_memory_db.query(PositionSnapshot).one()
+    assert row.trade_id == "t1"
+    assert row.snapshot_date == date.today()
+    assert row.rsi is not None
+    assert row.atr_pct is not None
+    assert row.sma_50_distance_pct is not None
+    assert row.volume_trend is not None
+
+
+def test_position_state_is_recorded(in_memory_db, _fake_ohlc):
+    t = _trade(in_memory_db, days_ago=3)
+
+    capture_snapshot(in_memory_db, t)
+
+    row = in_memory_db.query(PositionSnapshot).one()
+    assert row.unrealized_pnl_inr == pytest.approx(250.0)
+    assert row.mfe_inr == pytest.approx(300.0)
+    assert row.days_open == 3
+
+
+def test_second_call_same_day_is_a_no_op(in_memory_db, _fake_ohlc):
+    """mark_to_market runs every 5 minutes; capture is once per day per trade."""
+    t = _trade(in_memory_db)
+
+    assert capture_snapshot(in_memory_db, t) is True
+    assert capture_snapshot(in_memory_db, t) is False
+    assert in_memory_db.query(PositionSnapshot).count() == 1
+
+
+def test_ohlc_is_cached_per_ticker_per_day(in_memory_db, monkeypatch):
+    """Two trades on one ticker must cost one fetch, mirroring options/atr.py."""
+    calls = []
+
+    def _fetch(ticker, period="6mo"):
+        calls.append(ticker)
+        n = 60
+        return pd.DataFrame({
+            "date": pd.date_range("2026-06-01", periods=n),
+            "open": [100.0] * n, "high": [101.0] * n, "low": [99.0] * n,
+            "close": [100.0 + i * 0.1 for i in range(n)], "volume": [10000] * n,
+        })
+    monkeypatch.setattr(snap_mod, "get_historical_prices", _fetch)
+
+    t1 = _trade(in_memory_db, trade_id="t1")
+    t2 = _trade(in_memory_db, trade_id="t2")
+    capture_snapshot(in_memory_db, t1)
+    capture_snapshot(in_memory_db, t2)
+
+    assert calls == ["TEST.NS"]
+
+
+def test_unpriceable_ticker_still_records_position_state(in_memory_db, monkeypatch):
+    """Indicators are best-effort; the position's own numbers are not."""
+    monkeypatch.setattr(snap_mod, "get_historical_prices",
+                        lambda *a, **k: pd.DataFrame())
+    t = _trade(in_memory_db, ticker="ILLIQUID.NS")
+
+    assert capture_snapshot(in_memory_db, t) is True
+
+    row = in_memory_db.query(PositionSnapshot).one()
+    assert row.rsi is None
+    assert row.unrealized_pnl_inr == pytest.approx(250.0)
+
+
+def test_fetch_failure_never_propagates(in_memory_db, monkeypatch):
+    """Capture is research instrumentation — it must never break marking."""
+    def _boom(*a, **k):
+        raise RuntimeError("yfinance down")
+    monkeypatch.setattr(snap_mod, "get_historical_prices", _boom)
+    t = _trade(in_memory_db)
+
+    assert capture_snapshot(in_memory_db, t) is True
+
+    row = in_memory_db.query(PositionSnapshot).one()
+    assert row.rsi is None
+
+
+def test_options_are_skipped(in_memory_db, _fake_ohlc):
+    """Equity indicators don't describe an option leg."""
+    t = _trade(in_memory_db)
+    t.asset_class = "option"
+    in_memory_db.commit()
+
+    assert capture_snapshot(in_memory_db, t) is False
+    assert in_memory_db.query(PositionSnapshot).count() == 0

@@ -12,6 +12,7 @@ import tempfile
 from datetime import date, datetime, timedelta
 from uuid import uuid4
 
+from src.analysis.position_snapshot import capture_snapshot
 from src.brain.per_asset_validator import get_snapshot
 from src.brain.position_analyser import compare_thesis
 from src.brain.rate_limiter import BrainRateLimitedError
@@ -376,6 +377,7 @@ def mark_to_market_job():
     closed = 0
     marked = 0
     skipped = 0
+    snapshotted = 0
     try:
         ledger = PaperTradeLedger(db)
         open_trades = db.query(PaperTrade).filter_by(status="open").all()
@@ -411,6 +413,14 @@ def mark_to_market_job():
                     closed += 1
                 else:
                     marked += 1
+
+                # Phase-2 research capture. Best-effort, once per day per trade.
+                try:
+                    if capture_snapshot(db, trade):
+                        snapshotted += 1
+                except Exception as e:
+                    logger.warning(
+                        "[mtm] snapshot failed for %s: %s", trade.trade_id, e)
             except Exception as e:
                 logger.exception(f"mtm per-trade failure {trade.trade_id}: {e}")
                 skipped += 1
@@ -424,7 +434,8 @@ def mark_to_market_job():
             logger.exception(f"ledger write failed: {e}")
 
         run.status = "success"
-        run.summary = f"{closed} closed, {marked} marked, {skipped} skipped"
+        run.summary = (f"{closed} closed, {marked} marked, {skipped} skipped, "
+                       f"{snapshotted} snapshotted")
     except Exception as e:
         run.status = "error"
         run.error = str(e)
