@@ -15,6 +15,7 @@ import pytest
 import src.analysis.position_snapshot as snap_mod
 from src.analysis.position_snapshot import capture_snapshot
 from src.data.database import PaperTrade, PositionSnapshot
+from src.notifier.jobs import mark_to_market_job
 
 
 @pytest.fixture(autouse=True)
@@ -165,3 +166,29 @@ def test_commit_failure_does_not_propagate(in_memory_db, _fake_ohlc, monkeypatch
                         lambda self: (_ for _ in ()).throw(RuntimeError("db locked")))
 
     assert capture_snapshot(in_memory_db, t) is False
+
+
+def test_snapshot_captured_via_job_even_when_price_unavailable(
+    in_memory_db, _fake_ohlc, monkeypatch, tmp_path,
+):
+    """The guarantee must hold through the real job, not just a direct call.
+
+    mark_to_market's price-fetch skip used to `continue` before capture ever
+    ran, silently dropping illiquid/halted tickers from the dataset — exactly
+    the trades whose exit behaviour is most worth studying. Capture now runs
+    before that skip; drive the actual job (not capture_snapshot directly) to
+    prove the ordering in jobs.py, mirroring the SessionLocal/get_close_price
+    monkeypatch pattern used in test_mark_to_market_job.py.
+    """
+    t = _trade(in_memory_db)
+
+    monkeypatch.setattr("src.notifier.jobs.SessionLocal", lambda: in_memory_db)
+    monkeypatch.setattr("src.notifier.jobs.get_close_price", lambda ticker: None)
+    monkeypatch.setattr("src.notifier.jobs.LEDGER_PATH", str(tmp_path / "l.xlsx"))
+
+    mark_to_market_job()
+
+    in_memory_db.refresh(t)
+    assert t.status == "open"  # price unavailable -> not marked/closed
+    row = in_memory_db.query(PositionSnapshot).filter_by(trade_id=t.trade_id).one()
+    assert row.unrealized_pnl_inr == pytest.approx(250.0)

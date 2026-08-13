@@ -395,6 +395,28 @@ def mark_to_market_job():
                     price = option_snap.premium if option_snap is not None else None
                 else:
                     price = get_close_price(trade.ticker)
+
+                # Phase-2 research capture. Best-effort, once per day per
+                # trade. Deliberately runs before the price-fetch skip below:
+                # a trade we cannot price today still has position state
+                # (unrealized_pnl_inr / mfe_inr / mae_inr from its last mark)
+                # worth recording, and illiquid/halted tickers are exactly
+                # the trades whose exit behaviour is most worth studying —
+                # skipping them here would quietly bias the eventual
+                # backtest toward liquid names. capture_snapshot() skips
+                # options itself, so this doesn't start capturing option
+                # legs. The position-state fields below reflect the
+                # *previous* mark, not this tick's (which hasn't run yet at
+                # this point) — that's correct: the row is a daily
+                # observation and captured_at records when it was taken.
+                # Do not move this after the mark just to make it "current."
+                try:
+                    if capture_snapshot(db, trade):
+                        snapshotted += 1
+                except Exception as e:
+                    logger.warning(
+                        "[mtm] snapshot failed for %s: %s", trade.trade_id, e)
+
                 if price is None or price <= 0:
                     logger.warning(f"no price for {trade.ticker}; skipping")
                     skipped += 1
@@ -413,14 +435,6 @@ def mark_to_market_job():
                     closed += 1
                 else:
                     marked += 1
-
-                # Phase-2 research capture. Best-effort, once per day per trade.
-                try:
-                    if capture_snapshot(db, trade):
-                        snapshotted += 1
-                except Exception as e:
-                    logger.warning(
-                        "[mtm] snapshot failed for %s: %s", trade.trade_id, e)
             except Exception as e:
                 logger.exception(f"mtm per-trade failure {trade.trade_id}: {e}")
                 skipped += 1
