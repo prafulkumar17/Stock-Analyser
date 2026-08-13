@@ -75,7 +75,14 @@ def capture_snapshot(db: Session, trade: PaperTrade) -> bool:
                       .filter_by(trade_id=trade.trade_id, snapshot_date=today)
                       .first())
     except Exception as e:
-        db.rollback()
+        try:
+            db.rollback()
+        except Exception:
+            # A failed rollback must not escape either: mark_to_market shares
+            # one session across every trade, and options return early from
+            # this function without touching the DB, so they will not heal a
+            # poisoned session — only the next equity trade would.
+            logger.exception("[snapshot] rollback failed for %s", trade.trade_id)
         logger.warning("[snapshot] could not check existing row for %s: %s",
                         trade.trade_id, e)
         return False
@@ -123,7 +130,11 @@ def capture_snapshot(db: Session, trade: PaperTrade) -> bool:
         # Same reasoning as the existence-check guard above: a failed commit
         # left un-rolled-back poisons the shared session for every trade
         # evaluated after this one in the same mark_to_market run.
-        db.rollback()
+        try:
+            db.rollback()
+        except Exception:
+            # A failed rollback must not escape either: see the guard above.
+            logger.exception("[snapshot] rollback failed for %s", trade.trade_id)
         logger.warning("[snapshot] could not record %s: %s", trade.trade_id, e)
         return False
     return True

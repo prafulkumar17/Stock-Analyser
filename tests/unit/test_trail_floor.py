@@ -96,3 +96,19 @@ def test_option_defaults_need_a_much_larger_move():
     would trigger on noise. At option defaults, 1% of notional arms nothing."""
     assert trail_floor_inr(100.0, 10000.0, 5.0, 10.0, 50.0) is None
     assert trail_floor_inr(1000.0, 10000.0, 5.0, 10.0, 50.0) == pytest.approx(500.0)
+
+
+def test_keep_pct_above_100_is_clamped_to_100():
+    """TRAIL_KEEP_PCT=600 (fat-fingered from 60 in a hand-edited .env) must
+    not push the floor above mfe_inr. Without the clamp, floor = mfe*6.0
+    would exceed the running peak, and since pnl_now can never exceed
+    mfe_inr, pnl_now <= floor becomes true the instant tier 2 arms — the
+    trail would silently exit immediately on arming instead of giving back
+    (100-keep)% of the peak."""
+    assert trail_floor_inr(300.0, 10000.0, BE, ARM, keep_pct=600.0) == pytest.approx(300.0)
+
+
+def test_negative_keep_pct_is_clamped_to_zero():
+    """A negative keep_pct must floor at 0, behaving as pure breakeven rather
+    than producing a negative floor."""
+    assert trail_floor_inr(300.0, 10000.0, BE, ARM, keep_pct=-20.0) == 0.0

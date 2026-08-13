@@ -13,7 +13,13 @@ Key invariants:
 - Stop/target levels are clamped to a band off the actual fill price
   (see _clamp_levels) after orientation/repair.
 - Exit prices: stop hit -> close AT stop, target hit -> close AT target,
-               time expired or REVERSE -> close at current price
+               time expired or REVERSE -> close at current price,
+               trail floor hit -> close at the live mark (like time-expiry),
+               NOT at the computed floor. That asymmetry versus stop/target
+               is deliberate: the floor is a trigger threshold, not a fill
+               price — by the time the floor is breached the position may
+               have already moved past it, and booking at the floor would
+               overstate what was actually protected.
 """
 import logging
 import os

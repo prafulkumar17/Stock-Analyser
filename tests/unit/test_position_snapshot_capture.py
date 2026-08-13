@@ -168,6 +168,25 @@ def test_commit_failure_does_not_propagate(in_memory_db, _fake_ohlc, monkeypatch
     assert capture_snapshot(in_memory_db, t) is False
 
 
+def test_rollback_failure_does_not_propagate(in_memory_db, _fake_ohlc, monkeypatch):
+    """A dropped DBAPI connection can make db.rollback() itself raise.
+
+    That must not escape either: mark_to_market shares one session across
+    every open trade, and option trades return early from capture_snapshot
+    before ever touching the DB, so they cannot heal a poisoned session —
+    only the next equity trade's existence query would. If the rollback
+    guard itself is missing, a double-fault here would propagate out of
+    capture_snapshot and abort the whole marking loop.
+    """
+    t = _trade(in_memory_db)
+    monkeypatch.setattr(type(in_memory_db), "commit",
+                        lambda self: (_ for _ in ()).throw(RuntimeError("db locked")))
+    monkeypatch.setattr(type(in_memory_db), "rollback",
+                        lambda self: (_ for _ in ()).throw(RuntimeError("connection dropped")))
+
+    assert capture_snapshot(in_memory_db, t) is False
+
+
 def test_snapshot_captured_via_job_even_when_price_unavailable(
     in_memory_db, _fake_ohlc, monkeypatch, tmp_path,
 ):
