@@ -14,6 +14,14 @@ def test_evaluate_exit_tracks_mfe_and_mae(in_memory_db, monkeypatch):
     monkeypatch.setattr(ledgermod, "MAX_STOP_PCT", 0.99)
     monkeypatch.setattr(ledgermod, "MIN_STOP_PCT", 0.0)
     monkeypatch.setattr(ledgermod, "MAX_TARGET_PCT", 0.99)
+    # This test exercises MFE/MAE tracking across a favorable-then-adverse
+    # round trip, not exit policy. Peak +400 on 5000 notional (8%) would arm
+    # both trail tiers, and an armed trail would legitimately close the
+    # position at the adverse mark (-250, below the 240 floor) before the
+    # assertions below ever run. Disable both tiers so this test only ever
+    # observes excursion tracking.
+    monkeypatch.setattr(ledgermod, "TRAIL_BE_ARM_PCT", 0.0)
+    monkeypatch.setattr(ledgermod, "TRAIL_ARM_PCT", 0.0)
     bc = BrainCall(call_id="c1", article_id="a1", ticker="X.NS", direction="BUY",
                    tier_depth=1, tier_conflict="Confirmed", conviction=0.9,
                    hour_bucket=9, stop_loss=90.0, target_price=130.0,
