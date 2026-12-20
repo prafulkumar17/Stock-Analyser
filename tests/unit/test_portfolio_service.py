@@ -48,21 +48,21 @@ def _write_fixture_xlsx(path: Path) -> None:
         "direction", "source", "sector", "picked_at",
         "entry_premium", "current_premium", "lot_size", "lots", "notional_inr",
         "status", "days_to_expiry", "days_held", "pnl_pct", "pnl_inr",
-        "exit_premium", "exit_reason",
+        "exit_premium", "exit_reason", "stop_loss", "target_price",
     ])
     opt.append([
         "o1", None, "NIFTY", 23750, datetime(2026, 5, 19), "PE",
         "BUY", "translation", "IT", datetime(2026, 5, 15, 9, 40, 0),
         180.0, 200.0, 50, 1, 9000.0,
         "open", 4, 0, 0.111, 1000.0,
-        None, None,
+        None, None, 90.0, 360.0,
     ])
     opt.append([
         "o2", None, "NIFTY", 23850, datetime(2026, 5, 19), "CE",
         "BUY", "translation", "Energy", datetime(2026, 5, 14, 10, 0, 0),
         100.0, 150.0, 50, 1, 5000.0,
         "closed_target", 5, 1, 0.5, 2500.0,
-        150.0, "closed_target",
+        150.0, "closed_target", 50.0, 200.0,
     ])
 
     # Closed Positions: 1 winning equity, 1 losing equity
@@ -170,6 +170,31 @@ def test_closed_options_excluded_from_holdings(ledger_path: str):
     opts = [h for h in snap.holdings if h.asset_class == "option"]
     assert len(opts) == 1
     assert opts[0].trade_id == "o1"
+
+
+def test_equity_holding_carries_stop_and_target(ledger_path: str):
+    snap = load_holdings_snapshot(ledger_path)
+    assert snap is not None
+    eq = next(h for h in snap.holdings if h.instrument == "RELIANCE.NS")
+    assert eq.stop_loss == pytest.approx(2800.0)
+    assert eq.target_price == pytest.approx(3000.0)
+
+
+def test_commodity_holding_missing_levels_stay_none(ledger_path: str):
+    """MCX_GOLD row has blank stop/target — must surface as None, not 0.0."""
+    snap = load_holdings_snapshot(ledger_path)
+    assert snap is not None
+    gold = next(h for h in snap.holdings if h.instrument == "MCX_GOLD")
+    assert gold.stop_loss is None
+    assert gold.target_price is None
+
+
+def test_option_holding_carries_premium_stop_and_target(ledger_path: str):
+    snap = load_holdings_snapshot(ledger_path)
+    assert snap is not None
+    opt = next(h for h in snap.holdings if h.asset_class == "option")
+    assert opt.stop_loss == pytest.approx(90.0)
+    assert opt.target_price == pytest.approx(360.0)
 
 
 def test_summary_invested_is_sum_of_holdings(ledger_path: str):

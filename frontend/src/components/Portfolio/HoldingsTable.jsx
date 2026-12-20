@@ -83,6 +83,8 @@ export default function HoldingsTable({ holdings }) {
             <th className="r">Qty</th>
             <th className="r">Avg</th>
             <th className="r">LTP</th>
+            <th className="r">Stop</th>
+            <th className="r">Target</th>
             <th className="r" onClick={() => toggleSort('invested')}>Invested{arrow('invested')}</th>
             <th className="r" onClick={() => toggleSort('current_value')}>Cur. val{arrow('current_value')}</th>
             <th className="r" onClick={() => toggleSort('pnl_inr')}>P&amp;L ₹{arrow('pnl_inr')}</th>
@@ -110,6 +112,8 @@ export default function HoldingsTable({ holdings }) {
               <td className="r">{num(h.quantity, h.quantity < 1 ? 4 : 2)}</td>
               <td className="r">{num(h.entry_price)}</td>
               <td className="r"><strong>{num(h.current_price)}</strong></td>
+              <td className="r pf-stop">{num(h.stop_loss)}</td>
+              <td className="r pf-target">{num(h.target_price)}</td>
               <td className="r">{inr(h.invested_inr)}</td>
               <td className="r">{inr(h.current_value_inr)}</td>
               <td className={`r ${pnlClass(h.pnl_inr)}`}>{inrSigned(h.pnl_inr)}</td>

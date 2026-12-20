@@ -44,6 +44,8 @@ class Holding(BaseModel):
     current_value_inr: float
     pnl_inr: float
     pnl_pct: float
+    stop_loss: Optional[float] = None
+    target_price: Optional[float] = None
     days_open: int
     sector: Optional[str] = None
     tier: Optional[int] = None

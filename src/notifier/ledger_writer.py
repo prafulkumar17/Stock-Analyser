@@ -55,6 +55,8 @@ OPTION_HEADERS = [
     "lot_size", "lots", "notional_inr",
     "status", "days_to_expiry", "days_held",
     "pnl_pct", "pnl_inr", "exit_premium", "exit_reason",
+    # Premium-based exit levels (compared against current_premium at eval).
+    "stop_loss", "target_price",
     # Decision-support snapshot (entry vs current).
     "entry_underlying_spot", "current_underlying_spot",
     "entry_iv", "current_iv",
@@ -336,6 +338,8 @@ def _write_options_sheet(wb: Workbook, db: Session) -> None:
             pnl_inr,
             t.exit_price,
             t.exit_reason,
+            t.stop_loss,
+            t.target_price,
             # Decision-support snapshot
             t.entry_underlying_spot, t.current_underlying_spot,
             t.entry_iv, t.current_iv,

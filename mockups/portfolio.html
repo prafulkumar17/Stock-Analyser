@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portfolio · mockup</title>
+<style>
+  :root {
+    --bg-color: #0b0f19;
+    --bg-secondary: #1a1f2e;
+    --text-primary: #f8fafc;
+    --text-secondary: #94a3b8;
+    --accent-primary: #3b82f6;
+    --accent-hover: #2563eb;
+    --pos: #22c55e;
+    --neg: #ef4444;
+    --warn: #f59e0b;
+    --glass-bg: rgba(26, 31, 46, 0.6);
+    --glass-border: rgba(255, 255, 255, 0.08);
+    --glass-shadow: 0 8px 32px 0 rgba(0,0,0,0.37);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    background: var(--bg-color);
+    color: var(--text-primary);
+    font: 14px/1.5 Inter, system-ui, "Segoe UI", Roboto, sans-serif;
+    background-image:
+      radial-gradient(circle at 15% 50%, rgba(59,130,246,0.15), transparent 25%),
+      radial-gradient(circle at 85% 30%, rgba(16,185,129,0.15), transparent 25%);
+    background-attachment: fixed;
+    font-variant-numeric: tabular-nums;
+  }
+  .container { max-width: 1280px; margin: 0 auto; padding: 32px 24px 64px; }
+
+  header.app {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-bottom: 24px;
+  }
+  header.app .brand h1 {
+    margin: 0; font-size: 22px;
+    background: linear-gradient(to right, #60a5fa, #3b82f6);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  header.app .brand p { margin: 2px 0 0; color: var(--text-secondary); font-size: 12px; }
+  header.app .nav-tabs { display: flex; gap: 4px; }
+  header.app .nav-tab {
+    padding: 6px 12px; background: transparent; border: 1px solid transparent;
+    color: var(--text-secondary); border-radius: 6px; cursor: pointer; font-size: 13px;
+  }
+  header.app .nav-tab.active {
+    color: var(--accent-primary);
+    background: rgba(59,130,246,0.08);
+    border-color: rgba(59,130,246,0.25);
+  }
+
+  /* Page-level tabs (Holdings/Trade history/Performance) */
+  .tabs { display: flex; flex-direction: column; }
+  .tabs input[type=radio] { display: none; }
+  .tabs .labels {
+    display: flex; gap: 24px; border-bottom: 1px solid var(--glass-border);
+    margin-bottom: 24px;
+  }
+  .tabs label {
+    padding: 10px 0; cursor: pointer; color: var(--text-secondary);
+    border-bottom: 2px solid transparent; font-weight: 500; font-size: 14px;
+    user-select: none;
+  }
+  .tabs label:hover { color: var(--text-primary); }
+  .tabs .panel { display: none; }
+  .tabs #t-h:checked ~ .labels label[for=t-h],
+  .tabs #t-c:checked ~ .labels label[for=t-c],
+  .tabs #t-p:checked ~ .labels label[for=t-p] {
+    color: var(--accent-primary);
+    border-bottom-color: var(--accent-primary);
+  }
+  .tabs #t-h:checked ~ .panels #p-h,
+  .tabs #t-c:checked ~ .panels #p-c,
+  .tabs #t-p:checked ~ .panels #p-p { display: block; }
+
+  /* Summary cards */
+  .cards {
+    display: grid; gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    margin-bottom: 20px;
+  }
+  .card {
+    background: var(--glass-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--glass-border);
+    border-radius: 12px;
+    box-shadow: var(--glass-shadow);
+    padding: 14px 16px;
+  }
+  .card .lbl {
+    font-size: 11px; color: var(--text-secondary);
+    text-transform: uppercase; letter-spacing: 0.7px;
+  }
+  .card .val {
+    font: 600 22px/1.1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    margin-top: 6px;
+  }
+  .card .sub {
+    font: 500 12px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color: var(--text-secondary); margin-top: 4px;
+  }
+  .pos { color: var(--pos); } .neg { color: var(--neg); }
+
+  /* Toolbar */
+  .toolbar {
+    display: flex; justify-content: space-between; align-items: center;
+    margin: 8px 0 12px; flex-wrap: wrap; gap: 12px;
+  }
+  .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    font-size: 12px; padding: 5px 11px;
+    border: 1px solid var(--glass-border); border-radius: 999px;
+    color: var(--text-secondary); background: rgba(15,23,42,0.4);
+    cursor: pointer; user-select: none;
+  }
+  .pill.active { color: var(--accent-primary); border-color: var(--accent-primary); background: rgba(59,130,246,0.08); }
+  .pill .count { color: #64748b; margin-left: 4px; }
+  .pill.active .count { color: var(--accent-primary); opacity: 0.7; }
+  .updated {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 12px; color: var(--text-secondary);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  .refresh-btn {
+    font-size: 12px; padding: 5px 12px;
+    background: var(--accent-primary); color: white; border: 0;
+    border-radius: 6px; cursor: pointer; font-weight: 500;
+  }
+  .refresh-btn:hover { background: var(--accent-hover); }
+  .live-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--pos);
+    box-shadow: 0 0 0 0 rgba(34,197,94,0.5); animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(34,197,94,0.5); }
+    70% { box-shadow: 0 0 0 6px rgba(34,197,94,0); }
+    100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); }
+  }
+
+  /* Tables */
+  table.grid {
+    width: 100%; border-collapse: collapse;
+    background: var(--glass-bg);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--glass-border);
+    border-radius: 12px;
+    overflow: hidden;
+    font-variant-numeric: tabular-nums;
+  }
+  table.grid th, table.grid td {
+    padding: 10px 12px; border-bottom: 1px solid var(--glass-border);
+    text-align: left; font-size: 13px; vertical-align: top;
+  }
+  table.grid thead th {
+    background: rgba(0,0,0,0.25); color: var(--text-secondary);
+    text-transform: uppercase; font-size: 10.5px; letter-spacing: 0.5px;
+    font-weight: 600; position: sticky; top: 0;
+  }
+  table.grid tbody tr:hover { background: rgba(59,130,246,0.04); }
+  table.grid tbody tr:last-child td { border-bottom: 0; }
+  table.grid td.r, table.grid th.r {
+    text-align: right;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  .instrument .tk { font-weight: 600; color: var(--text-primary); }
+  .instrument .sub2 { font-size: 11px; color: var(--text-secondary); margin-top: 1px; }
+
+  .asset-pill {
+    font-size: 10px; padding: 2px 8px; border-radius: 999px;
+    background: rgba(59,130,246,0.12); color: #93c5fd;
+    border: 1px solid rgba(59,130,246,0.25);
+    text-transform: uppercase; letter-spacing: 0.4px; font-weight: 500;
+  }
+  .asset-opt { background: rgba(168,85,247,0.12); color: #d8b4fe; border-color: rgba(168,85,247,0.25); }
+  .asset-mf  { background: rgba(245,158,11,0.12); color: #fcd34d; border-color: rgba(245,158,11,0.25); }
+  .asset-cm  { background: rgba(16,185,129,0.12); color: #6ee7b7; border-color: rgba(16,185,129,0.25); }
+
+  .dir-buy { color: var(--pos); font-weight: 600; font-size: 11px; }
+  .dir-sell, .dir-rev { color: var(--neg); font-weight: 600; font-size: 11px; }
+
+  .reason-pill {
+    font-size: 10.5px; padding: 2px 8px; border-radius: 999px;
+    background: rgba(0,0,0,0.25); border: 1px solid var(--glass-border);
+    color: var(--text-secondary); white-space: nowrap;
+  }
+  .reason-target { color: #6ee7b7; border-color: rgba(16,185,129,0.25); background: rgba(16,185,129,0.08); }
+  .reason-stop   { color: #fca5a5; border-color: rgba(239,68,68,0.25); background: rgba(239,68,68,0.08); }
+  .reason-rev    { color: #fcd34d; border-color: rgba(245,158,11,0.25); background: rgba(245,158,11,0.08); }
+
+  .stats-row {
+    display: flex; gap: 14px; margin-bottom: 14px;
+    font-size: 13px;
+  }
+  .stat {
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 10px; padding: 8px 14px;
+  }
+  .stat .stat-lbl { color: var(--text-secondary); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .stat .stat-val { font: 600 16px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; margin-top: 2px; }
+
+  /* Chart */
+  .chart-wrap {
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 12px; padding: 18px;
+    margin-bottom: 18px;
+  }
+  .chart-title { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+  .chart-title h3 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-secondary); }
+  .chart-title .summary-pill { font-size: 12px; color: var(--text-secondary); font-family: ui-monospace, "SF Mono"; }
+
+  /* Empty / banner */
+  .banner {
+    background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.3);
+    color: #fcd34d; padding: 10px 14px; border-radius: 8px;
+    font-size: 13px; margin-bottom: 14px; display: none;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header class="app">
+    <div class="brand">
+      <h1>📊 Stock Research AI</h1>
+      <p>Premium AI-Powered Market Intelligence</p>
+    </div>
+    <nav class="nav-tabs">
+      <button class="nav-tab">Full Analysis</button>
+      <button class="nav-tab">Watchlist Scan</button>
+      <button class="nav-tab">Individual Tabs</button>
+      <button class="nav-tab">Stock Research</button>
+      <button class="nav-tab">Commodities</button>
+      <button class="nav-tab">News Search</button>
+      <button class="nav-tab active">Portfolio</button>
+    </nav>
+  </header>
+
+  <div class="tabs">
+    <input type="radio" name="ptab" id="t-h" checked>
+    <input type="radio" name="ptab" id="t-c">
+    <input type="radio" name="ptab" id="t-p">
+
+    <div class="labels">
+      <label for="t-h">Holdings</label>
+      <label for="t-c">Trade history</label>
+      <label for="t-p">Performance</label>
+    </div>
+
+    <div class="panels">
+
+      <!-- ===== Holdings tab ===== -->
+      <div class="panel" id="p-h">
+
+        <div class="cards">
+          <div class="card">
+            <div class="lbl">Invested</div>
+            <div class="val">₹11,51,892</div>
+            <div class="sub">115 open positions</div>
+          </div>
+          <div class="card">
+            <div class="lbl">Current value</div>
+            <div class="val">₹11,47,352</div>
+            <div class="sub">cash ₹88.39 L</div>
+          </div>
+          <div class="card">
+            <div class="lbl">Overall P&amp;L</div>
+            <div class="val neg">−₹4,540</div>
+            <div class="sub neg">−0.39%</div>
+          </div>
+          <div class="card">
+            <div class="lbl">Today's P&amp;L</div>
+            <div class="val neg">−₹13,586</div>
+            <div class="sub neg">−0.13%</div>
+          </div>
+          <div class="card">
+            <div class="lbl">Portfolio equity</div>
+            <div class="val">₹99,86,375</div>
+            <div class="sub neg">−0.14% lifetime</div>
+          </div>
+          <div class="card">
+            <div class="lbl">Drawdown</div>
+            <div class="val neg">−0.14%</div>
+            <div class="sub">from peak</div>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="pills">
+            <span class="pill active">All <span class="count">115</span></span>
+            <span class="pill">Equity <span class="count">79</span></span>
+            <span class="pill">Options <span class="count">3</span></span>
+            <span class="pill">MF <span class="count">3</span></span>
+            <span class="pill">Commodity <span class="count">30</span></span>
+          </div>
+          <div class="updated">
+            <span class="live-dot"></span>
+            Updated 14:32:08 · auto-refresh 30s
+            <button class="refresh-btn">↻ Refresh</button>
+          </div>
+        </div>
+
+        <table class="grid">
+          <thead>
+            <tr>
+              <th>Instrument</th>
+              <th>Asset</th>
+              <th>Dir</th>
+              <th class="r">Qty</th>
+              <th class="r">Avg</th>
+              <th class="r">LTP</th>
+              <th class="r">Invested</th>
+              <th class="r">Cur. val</th>
+              <th class="r">P&amp;L ₹</th>
+              <th class="r">P&amp;L %</th>
+              <th class="r">Days</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="instrument"><div class="tk">HUDCO</div><div class="sub2">Other · T1/News-only</div></td>
+              <td><span class="asset-pill">Equity</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">44.44</td>
+              <td class="r">225.00</td>
+              <td class="r"><strong>206.53</strong></td>
+              <td class="r">10,000</td>
+              <td class="r">9,179</td>
+              <td class="r neg">−821</td>
+              <td class="r neg">−8.21%</td>
+              <td class="r">0</td>
+            </tr>
+            <tr>
+              <td class="instrument"><div class="tk">BHEL</div><div class="sub2">Other · T3/News-only</div></td>
+              <td><span class="asset-pill">Equity</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">24.11</td>
+              <td class="r">414.80</td>
+              <td class="r"><strong>398.30</strong></td>
+              <td class="r">10,000</td>
+              <td class="r">9,602</td>
+              <td class="r neg">−398</td>
+              <td class="r neg">−3.98%</td>
+              <td class="r">0</td>
+            </tr>
+            <tr>
+              <td class="instrument"><div class="tk">NIFTY 23750 PE</div><div class="sub2">Exp 2026-05-19 · DTE 4 · IT</div></td>
+              <td><span class="asset-pill asset-opt">Option</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">50 × 1</td>
+              <td class="r">180.15</td>
+              <td class="r"><strong>205.85</strong></td>
+              <td class="r">9,008</td>
+              <td class="r">10,293</td>
+              <td class="r pos">+1,285</td>
+              <td class="r pos">+14.27%</td>
+              <td class="r">0</td>
+            </tr>
+            <tr>
+              <td class="instrument"><div class="tk">SAIL</div><div class="sub2">Other · T1/Confirmed</div></td>
+              <td><span class="asset-pill">Equity</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">50.00</td>
+              <td class="r">199.99</td>
+              <td class="r"><strong>192.40</strong></td>
+              <td class="r">10,000</td>
+              <td class="r">9,620</td>
+              <td class="r neg">−380</td>
+              <td class="r neg">−3.80%</td>
+              <td class="r">0</td>
+            </tr>
+            <tr>
+              <td class="instrument"><div class="tk">MCX_CRUDEOIL</div><div class="sub2">Commodity · News-only</div></td>
+              <td><span class="asset-pill asset-cm">Commodity</span></td>
+              <td><span class="dir-rev">REVERSE</span></td>
+              <td class="r">1.041</td>
+              <td class="r">9,608</td>
+              <td class="r"><strong>10,085</strong></td>
+              <td class="r">10,000</td>
+              <td class="r">9,504</td>
+              <td class="r neg">−496</td>
+              <td class="r neg">−4.96%</td>
+              <td class="r">1</td>
+            </tr>
+            <tr>
+              <td class="instrument"><div class="tk">DLF</div><div class="sub2">Other · T1/News-only</div></td>
+              <td><span class="asset-pill">Equity</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">17.05</td>
+              <td class="r">586.55</td>
+              <td class="r"><strong>566.75</strong></td>
+              <td class="r">10,000</td>
+              <td class="r">9,662</td>
+              <td class="r neg">−338</td>
+              <td class="r neg">−3.38%</td>
+              <td class="r">0</td>
+            </tr>
+            <tr>
+              <td class="instrument"><div class="tk">IOC</div><div class="sub2">Energy · T1/News-only</div></td>
+              <td><span class="asset-pill">Equity</span></td>
+              <td><span class="dir-rev">REVERSE</span></td>
+              <td class="r">72.24</td>
+              <td class="r">138.42</td>
+              <td class="r"><strong>134.48</strong></td>
+              <td class="r">10,000</td>
+              <td class="r">10,285</td>
+              <td class="r pos">+285</td>
+              <td class="r pos">+2.85%</td>
+              <td class="r">0</td>
+            </tr>
+            <tr>
+              <td class="instrument"><div class="tk">Tata Digital India Fund</div><div class="sub2">Sector IT · Sharpe 2.17</div></td>
+              <td><span class="asset-pill asset-mf">MF</span></td>
+              <td>—</td>
+              <td class="r">243.36</td>
+              <td class="r">41.09</td>
+              <td class="r"><strong>41.09</strong></td>
+              <td class="r">10,000</td>
+              <td class="r">10,000</td>
+              <td class="r">0</td>
+              <td class="r">0.00%</td>
+              <td class="r">0</td>
+            </tr>
+            <tr>
+              <td class="instrument"><div class="tk">NIFTY 23750 CE</div><div class="sub2">Exp 2026-05-26 · DTE 11 · Energy</div></td>
+              <td><span class="asset-pill asset-opt">Option</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">50 × 1</td>
+              <td class="r">292.50</td>
+              <td class="r"><strong>249.25</strong></td>
+              <td class="r">14,625</td>
+              <td class="r">12,463</td>
+              <td class="r neg">−2,163</td>
+              <td class="r neg">−14.79%</td>
+              <td class="r">0</td>
+            </tr>
+            <tr>
+              <td class="instrument"><div class="tk">MCX_SILVER</div><div class="sub2">Commodity · News-only</div></td>
+              <td><span class="asset-pill asset-cm">Commodity</span></td>
+              <td><span class="dir-rev">REVERSE</span></td>
+              <td class="r">0.036</td>
+              <td class="r">2,82,517</td>
+              <td class="r"><strong>2,71,226</strong></td>
+              <td class="r">10,000</td>
+              <td class="r">10,400</td>
+              <td class="r pos">+400</td>
+              <td class="r pos">+4.00%</td>
+              <td class="r">0</td>
+            </tr>
+            <tr>
+              <td class="instrument"><div class="tk">DMCC</div><div class="sub2">Other · T1/News-only</div></td>
+              <td><span class="asset-pill">Equity</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">32.74</td>
+              <td class="r">305.40</td>
+              <td class="r"><strong>313.45</strong></td>
+              <td class="r">10,000</td>
+              <td class="r">10,264</td>
+              <td class="r pos">+264</td>
+              <td class="r pos">+2.64%</td>
+              <td class="r">0</td>
+            </tr>
+            <tr>
+              <td colspan="11" style="text-align:center; color: var(--text-secondary); font-size: 12px; padding: 14px;">
+                + 104 more rows (sample shown · 11 of 115 open positions)
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+      </div>
+
+      <!-- ===== Trade history tab ===== -->
+      <div class="panel" id="p-c">
+
+        <div class="stats-row">
+          <div class="stat">
+            <div class="stat-lbl">Closed trades</div>
+            <div class="stat-val">82</div>
+          </div>
+          <div class="stat">
+            <div class="stat-lbl">Total realized</div>
+            <div class="stat-val neg">−₹9,084</div>
+          </div>
+          <div class="stat">
+            <div class="stat-lbl">Win rate</div>
+            <div class="stat-val">50.7%</div>
+          </div>
+          <div class="stat">
+            <div class="stat-lbl">Wins / Losses</div>
+            <div class="stat-val">36 / 35</div>
+          </div>
+        </div>
+
+        <table class="grid">
+          <thead>
+            <tr>
+              <th>Closed</th>
+              <th>Instrument</th>
+              <th>Asset</th>
+              <th>Dir</th>
+              <th class="r">Entry</th>
+              <th class="r">Exit</th>
+              <th>Reason</th>
+              <th class="r">Held</th>
+              <th class="r">Realized ₹</th>
+              <th class="r">%</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>2026-05-15 18:00</td>
+              <td><strong>MCX_SILVER</strong></td>
+              <td><span class="asset-pill asset-cm">Commodity</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">2,72,831</td>
+              <td class="r">2,71,226</td>
+              <td><span class="reason-pill reason-rev">reverse</span></td>
+              <td class="r">0d</td>
+              <td class="r neg">−59</td>
+              <td class="r neg">−0.59%</td>
+            </tr>
+            <tr>
+              <td>2026-05-15 16:00</td>
+              <td><strong>MCX_GOLD</strong></td>
+              <td><span class="asset-pill asset-cm">Commodity</span></td>
+              <td><span class="dir-sell">SELL</span></td>
+              <td class="r">1,59,206</td>
+              <td class="r">1,58,481</td>
+              <td><span class="reason-pill reason-rev">reverse</span></td>
+              <td class="r">0d</td>
+              <td class="r pos">+46</td>
+              <td class="r pos">+0.46%</td>
+            </tr>
+            <tr>
+              <td>2026-05-15 11:30</td>
+              <td><strong>MCX_COPPER</strong></td>
+              <td><span class="asset-pill asset-cm">Commodity</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">1,362.80</td>
+              <td class="r">1,347.15</td>
+              <td><span class="reason-pill reason-rev">reverse</span></td>
+              <td class="r">0d</td>
+              <td class="r neg">−115</td>
+              <td class="r neg">−1.15%</td>
+            </tr>
+            <tr>
+              <td>2026-05-15 09:50</td>
+              <td><strong>SILVER.NS</strong></td>
+              <td><span class="asset-pill">Equity</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">261.12</td>
+              <td class="r">261.47</td>
+              <td><span class="reason-pill reason-stop">stop</span></td>
+              <td class="r">0d</td>
+              <td class="r pos">+13</td>
+              <td class="r pos">+0.13%</td>
+            </tr>
+            <tr>
+              <td>2026-05-15 09:25</td>
+              <td><strong>WHEELS.NS</strong></td>
+              <td><span class="asset-pill">Equity</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">1,370.00</td>
+              <td class="r">1,380.00</td>
+              <td><span class="reason-pill reason-target">target</span></td>
+              <td class="r">0d</td>
+              <td class="r pos">+73</td>
+              <td class="r pos">+0.73%</td>
+            </tr>
+            <tr>
+              <td>2026-05-15 09:25</td>
+              <td><strong>SJVN.NS</strong></td>
+              <td><span class="asset-pill">Equity</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">77.15</td>
+              <td class="r">77.49</td>
+              <td><span class="reason-pill reason-stop">stop</span></td>
+              <td class="r">0d</td>
+              <td class="r pos">+44</td>
+              <td class="r pos">+0.44%</td>
+            </tr>
+            <tr>
+              <td>2026-05-15 09:20</td>
+              <td><strong>DEVYANI.NS</strong></td>
+              <td><span class="asset-pill">Equity</span></td>
+              <td><span class="dir-sell">SELL</span></td>
+              <td class="r">118.22</td>
+              <td class="r">118.09</td>
+              <td><span class="reason-pill reason-target">target</span></td>
+              <td class="r">0d</td>
+              <td class="r pos">+11</td>
+              <td class="r pos">+0.11%</td>
+            </tr>
+            <tr>
+              <td>2026-05-15 09:20</td>
+              <td><strong>NIFTY 23850 CE</strong> <span style="font-size:10px;color:var(--text-secondary);">2026-05-19</span></td>
+              <td><span class="asset-pill asset-opt">Option</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">155.60</td>
+              <td class="r">77.80</td>
+              <td><span class="reason-pill reason-stop">stop</span></td>
+              <td class="r">0d</td>
+              <td class="r neg">−3,890</td>
+              <td class="r neg">−50.00%</td>
+            </tr>
+            <tr>
+              <td>2026-05-15 09:20</td>
+              <td><strong>NIFTY 23800 CE</strong> <span style="font-size:10px;color:var(--text-secondary);">2026-05-19</span></td>
+              <td><span class="asset-pill asset-opt">Option</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">168.40</td>
+              <td class="r">84.20</td>
+              <td><span class="reason-pill reason-stop">stop</span></td>
+              <td class="r">0d</td>
+              <td class="r neg">−4,210</td>
+              <td class="r neg">−50.00%</td>
+            </tr>
+            <tr>
+              <td>2026-05-15 09:05</td>
+              <td><strong>PATANJALI.NS</strong></td>
+              <td><span class="asset-pill">Equity</span></td>
+              <td><span class="dir-buy">BUY</span></td>
+              <td class="r">462.60</td>
+              <td class="r">462.65</td>
+              <td><span class="reason-pill reason-stop">stop</span></td>
+              <td class="r">0d</td>
+              <td class="r pos">+1</td>
+              <td class="r pos">+0.01%</td>
+            </tr>
+            <tr>
+              <td colspan="10" style="text-align:center; color: var(--text-secondary); font-size: 12px; padding: 14px;">
+                + 72 more rows (sample shown · 10 of 82 closed trades)
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+      </div>
+
+      <!-- ===== Performance tab ===== -->
+      <div class="panel" id="p-p">
+
+        <div class="chart-wrap">
+          <div class="chart-title">
+            <h3>Portfolio equity · last 14 days</h3>
+            <span class="summary-pill">peak ₹99,99,603 · current ₹99,86,375 · drawdown −0.14%</span>
+          </div>
+          <!-- Inline SVG placeholder — Recharts will render the real version -->
+          <svg viewBox="0 0 800 220" preserveAspectRatio="none" style="width:100%;height:220px;">
+            <defs>
+              <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.35"/>
+                <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <!-- gridlines -->
+            <line x1="0" y1="40"  x2="800" y2="40"  stroke="#1e293b" stroke-dasharray="3 4"/>
+            <line x1="0" y1="100" x2="800" y2="100" stroke="#1e293b" stroke-dasharray="3 4"/>
+            <line x1="0" y1="160" x2="800" y2="160" stroke="#1e293b" stroke-dasharray="3 4"/>
+            <!-- equity line + area (synthetic 14-day-ish path showing tiny variation around 9.99M-10.00M) -->
+            <path d="M 0 60 L 60 55 L 120 65 L 180 50 L 240 75 L 300 40 L 360 70 L 420 55 L 480 85 L 540 70 L 600 95 L 660 80 L 720 130 L 800 145 L 800 220 L 0 220 Z" fill="url(#g1)"/>
+            <path d="M 0 60 L 60 55 L 120 65 L 180 50 L 240 75 L 300 40 L 360 70 L 420 55 L 480 85 L 540 70 L 600 95 L 660 80 L 720 130 L 800 145" fill="none" stroke="#3b82f6" stroke-width="2.5"/>
+            <!-- y-axis labels -->
+            <text x="6" y="36"  fill="#64748b" font-size="10" font-family="ui-monospace">₹1.00 Cr</text>
+            <text x="6" y="96"  fill="#64748b" font-size="10" font-family="ui-monospace">₹99.95 L</text>
+            <text x="6" y="156" fill="#64748b" font-size="10" font-family="ui-monospace">₹99.90 L</text>
+            <text x="6" y="216" fill="#64748b" font-size="10" font-family="ui-monospace">₹99.85 L</text>
+            <!-- x-axis labels -->
+            <text x="0"   y="215" fill="#64748b" font-size="10" font-family="ui-monospace">May 02</text>
+            <text x="380" y="215" fill="#64748b" font-size="10" font-family="ui-monospace">May 09</text>
+            <text x="720" y="215" fill="#64748b" font-size="10" font-family="ui-monospace">May 15</text>
+          </svg>
+          <p style="font-size:11px;color:var(--text-secondary);margin:8px 0 0;font-style:italic;">
+            (Static SVG placeholder. The real page uses Recharts &lt;LineChart&gt; with hover tooltips on each daily point.)
+          </p>
+        </div>
+
+        <table class="grid">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th class="r">Realized today</th>
+              <th class="r">Unrealized total</th>
+              <th class="r">Cash</th>
+              <th class="r">Open MTM</th>
+              <th class="r">Equity</th>
+              <th class="r">% today</th>
+              <th class="r">Cumulative</th>
+              <th class="r">Drawdown</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>2026-05-14</td>
+              <td class="r neg">−38</td>
+              <td class="r neg">−358</td>
+              <td class="r">99,39,962</td>
+              <td class="r">59,642</td>
+              <td class="r"><strong>99,99,603</strong></td>
+              <td class="r neg">−0.00%</td>
+              <td class="r neg">−0.00%</td>
+              <td class="r neg">−0.00%</td>
+            </tr>
+            <tr>
+              <td>2026-05-15</td>
+              <td class="r neg">−9,046</td>
+              <td class="r neg">−4,540</td>
+              <td class="r">88,39,023</td>
+              <td class="r">11,47,352</td>
+              <td class="r"><strong>99,86,375</strong></td>
+              <td class="r neg">−0.13%</td>
+              <td class="r neg">−0.14%</td>
+              <td class="r neg">−0.14%</td>
+            </tr>
+            <tr>
+              <td colspan="9" style="text-align:center; color: var(--text-secondary); font-size: 12px; padding: 14px;">
+                Only 2 days of equity history so far (ledger reset on 2026-05-14). Older history archived to <code>archive/ledger_pre_2026-05-14.xlsx</code>.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

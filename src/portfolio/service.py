@@ -82,6 +82,17 @@ def _f(v: Any, default: float = 0.0) -> float:
         return default
 
 
+def _fopt(v: Any) -> Optional[float]:
+    """Like `_f` but preserves absence: blank/unparseable cells become None,
+    not 0.0 — so a missing stop/target reads as 'not set' rather than ₹0."""
+    if v is None or v == "":
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def _i(v: Any, default: int = 0) -> int:
     if v is None or v == "":
         return default
@@ -174,6 +185,8 @@ def _holding_from_open(row: dict) -> Holding:
         current_value_inr=current_value,
         pnl_inr=pnl_inr,
         pnl_pct=pnl_pct,
+        stop_loss=_fopt(row.get("stop_loss")),
+        target_price=_fopt(row.get("target_price")),
         days_open=_i(row.get("days_open")),
         sector=_s(row.get("sector")),
         tier=tier,
@@ -221,6 +234,8 @@ def _holding_from_option(row: dict) -> Holding:
         current_value_inr=current_value,
         pnl_inr=pnl_inr,
         pnl_pct=pnl_pct,
+        stop_loss=_fopt(row.get("stop_loss")),
+        target_price=_fopt(row.get("target_price")),
         days_open=_i(row.get("days_held")),
         sector=_s(row.get("sector")),
         opened_at=_dt(row.get("picked_at")),

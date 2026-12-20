@@ -187,6 +187,10 @@
 .pf-asset-pill.asset-mf       { background: rgba(245, 158, 11, 0.12); color: #fcd34d; border-color: rgba(245, 158, 11, 0.25); }
 .pf-asset-pill.asset-commodity{ background: rgba(16, 185, 129, 0.12); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.25); }
 
+/* Exit levels: muted so they read as reference bands, not live P&L. */
+.pf-stop   { color: var(--danger); opacity: 0.75; }
+.pf-target { color: var(--success); opacity: 0.75; }
+
 .pf-dir-BUY { color: var(--success); font: 600 11px/1 inherit; }
 .pf-dir-SELL,
 .pf-dir-REVERSE { color: var(--danger); font: 600 11px/1 inherit; }
